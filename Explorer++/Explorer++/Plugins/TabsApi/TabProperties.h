@@ -12,6 +12,7 @@ extern const char LOCATION[];
 extern const char NAME[];
 extern const char INDEX[];
 extern const char ACTIVE[];
+extern const char SELECT[];
 extern const char LOCK_STATE[];
 extern const char FOLDER_SETTINGS[];
 }

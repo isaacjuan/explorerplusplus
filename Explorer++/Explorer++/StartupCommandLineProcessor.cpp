@@ -11,6 +11,7 @@
 #include "PasteSymLinksClient.h"
 #include "ResourceHelper.h"
 #include "Storage.h"
+#include "Terminal/ElevatedTerminalSession.h"
 #include "../Helper/SetDefaultFileManager.h"
 #include <Shlwapi.h>
 
@@ -53,6 +54,13 @@ std::optional<ExitCode> Process(const CommandLine::Settings *commandLineSettings
 		client.NotifyServerOfResult(pastedItems);
 
 		return EXIT_CODE_NORMAL;
+	}
+
+	if (commandLineSettings->terminalHostPipeId)
+	{
+		return ElevatedTerminalHost::Run(*commandLineSettings->terminalHostPipeId)
+			? EXIT_CODE_NORMAL
+			: EXIT_CODE_ERROR;
 	}
 
 	if (commandLineSettings->clearRegistrySettings)

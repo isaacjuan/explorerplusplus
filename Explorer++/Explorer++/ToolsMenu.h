@@ -10,6 +10,7 @@
 #include <vector>
 
 class Browser;
+struct Config;
 class FeatureList;
 class ResourceLoader;
 
@@ -25,7 +26,7 @@ class ToolsMenu : public MenuBase
 public:
 	ToolsMenu(MenuView *menuView, const AcceleratorManager *acceleratorManager, Browser *browser,
 		const FeatureList *featureList, Plugins::PluginMenuItemsRegistry *pluginMenuItemsRegistry,
-		const ResourceLoader *resourceLoader);
+		const ResourceLoader *resourceLoader, const Config *config);
 
 private:
 	void RebuildMenu();
@@ -37,6 +38,7 @@ private:
 	const FeatureList *const m_featureList;
 	Plugins::PluginMenuItemsRegistry *const m_pluginMenuItemsRegistry;
 	const ResourceLoader *const m_resourceLoader;
+	const Config *const m_config;
 	std::unique_ptr<MenuBase> m_pluginsMenu;
 	std::vector<boost::signals2::scoped_connection> m_connections;
 };

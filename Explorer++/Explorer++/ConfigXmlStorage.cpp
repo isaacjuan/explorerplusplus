@@ -196,6 +196,8 @@ void LoadFromNode(IXMLDOMNode *settingsNode, Config &config)
 	GetBoolSetting(settingsNode, L"ShowBookmarksToolbar", config.showBookmarksToolbar);
 	GetBoolSetting(settingsNode, L"ShowDrivesToolbar", config.showDrivesToolbar);
 	GetBoolSetting(settingsNode, L"ShowDisplayWindow", config.showDisplayWindow);
+	GetBoolSetting(settingsNode, L"ShowTerminal", config.showTerminal);
+	GetEnumSetting(settingsNode, L"TerminalShell", config.terminalShell);
 	GetBoolSetting(settingsNode, L"ShowExtensions", config.globalFolderSettings.showExtensions);
 	GetBoolSetting(settingsNode, L"ShowFilePreviews", config.showFilePreviews);
 	GetBoolSetting(settingsNode, L"ShowFolders", config.showFolders);
@@ -260,6 +262,10 @@ void LoadFromNode(IXMLDOMNode *settingsNode, Config &config)
 	GetEnumSetting(settingsNode, L"GroupSortDirectionGlobal",
 		config.defaultFolderSettings.groupSortDirection);
 	GetBoolSetting(settingsNode, L"GoUpOnDoubleClick", config.goUpOnDoubleClick);
+	GetBoolSetting(settingsNode, L"EnablePlugins", config.enablePlugins);
+	GetTextSetting(settingsNode, L"AiEndpoint", config.aiEndpoint);
+	GetTextSetting(settingsNode, L"AiModel", config.aiModel);
+	GetTextSetting(settingsNode, L"AiApiKey", config.aiApiKey);
 
 	if (wil::com_ptr_nothrow<IXMLDOMNode> node;
 		GetSettingNode(settingsNode, MAIN_FONT_NODE_NAME, &node) == S_OK)
@@ -378,6 +384,14 @@ void SaveToNode(IXMLDOMDocument *xmlDocument, IXMLDOMElement *settingsNode, cons
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"NewTabDirectory", config.defaultTabDirectory.c_str());
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"EnablePlugins", XMLSettings::EncodeBoolValue(config.enablePlugins));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME, L"AiEndpoint",
+		config.aiEndpoint.c_str());
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME, L"AiModel",
+		config.aiModel.c_str());
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME, L"AiApiKey",
+		config.aiApiKey.c_str());
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"OneClickActivate",
 		XMLSettings::EncodeBoolValue(config.globalFolderSettings.oneClickActivate.get()));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
@@ -400,6 +414,10 @@ void SaveToNode(IXMLDOMDocument *xmlDocument, IXMLDOMElement *settingsNode, cons
 		L"ShowDrivesToolbar", XMLSettings::EncodeBoolValue(config.showDrivesToolbar.get()));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"ShowDisplayWindow", XMLSettings::EncodeBoolValue(config.showDisplayWindow.get()));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"ShowTerminal", XMLSettings::EncodeBoolValue(config.showTerminal.get()));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"TerminalShell", XMLSettings::EncodeIntValue(static_cast<int>(config.terminalShell)));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"ShowExtensions",
 		XMLSettings::EncodeBoolValue(config.globalFolderSettings.showExtensions));

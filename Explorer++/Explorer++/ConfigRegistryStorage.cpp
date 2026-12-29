@@ -40,6 +40,9 @@ void LoadFromKey(HKEY settingsKey, Config &config)
 		config.globalFolderSettings.showFriendlyDates);
 	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"ShowDisplayWindow",
 		config.showDisplayWindow);
+	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"ShowTerminal",
+		config.showTerminal);
+	RegistrySettings::ReadEnumValue(settingsKey, L"TerminalShell", config.terminalShell);
 	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"ShowFolderSizes",
 		config.globalFolderSettings.showFolderSizes);
 	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"DisableFolderSizesNetworkRemovable",
@@ -229,6 +232,12 @@ void LoadFromKey(HKEY settingsKey, Config &config)
 	{
 		config.startupFolders = StartupFoldersRegistryStorage::Load(startupFoldersKey.get());
 	}
+
+	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"EnablePlugins",
+		config.enablePlugins);
+	RegistrySettings::ReadString(settingsKey, L"AiEndpoint", config.aiEndpoint);
+	RegistrySettings::ReadString(settingsKey, L"AiModel", config.aiModel);
+	RegistrySettings::ReadString(settingsKey, L"AiApiKey", config.aiApiKey);
 }
 
 void SaveToKey(HKEY settingsKey, const Config &config)
@@ -249,6 +258,9 @@ void SaveToKey(HKEY settingsKey, const Config &config)
 	RegistrySettings::SaveDword(settingsKey, L"ShowFriendlyDates",
 		config.globalFolderSettings.showFriendlyDates);
 	RegistrySettings::SaveDword(settingsKey, L"ShowDisplayWindow", config.showDisplayWindow.get());
+	RegistrySettings::SaveDword(settingsKey, L"ShowTerminal", config.showTerminal.get());
+	RegistrySettings::SaveDword(settingsKey, L"TerminalShell",
+		static_cast<DWORD>(config.terminalShell));
 	RegistrySettings::SaveDword(settingsKey, L"ShowFolderSizes",
 		config.globalFolderSettings.showFolderSizes);
 	RegistrySettings::SaveDword(settingsKey, L"DisableFolderSizesNetworkRemovable",
@@ -369,6 +381,11 @@ void SaveToKey(HKEY settingsKey, const Config &config)
 	{
 		StartupFoldersRegistryStorage::Save(startupFoldersKey.get(), config.startupFolders);
 	}
+
+	RegistrySettings::SaveDword(settingsKey, L"EnablePlugins", config.enablePlugins);
+	RegistrySettings::SaveString(settingsKey, L"AiEndpoint", config.aiEndpoint);
+	RegistrySettings::SaveString(settingsKey, L"AiModel", config.aiModel);
+	RegistrySettings::SaveString(settingsKey, L"AiApiKey", config.aiApiKey);
 }
 
 }

@@ -100,6 +100,25 @@ std::optional<Plugins::TabsApi::Tab> Plugins::TabsApi::Get(int tabId)
 	return tab;
 }
 
+std::optional<Plugins::TabsApi::Tab> Plugins::TabsApi::GetActive()
+{
+	auto *browser = m_browserList->GetLastActive();
+
+	if (!browser)
+	{
+		return std::nullopt;
+	}
+
+	const auto *tabInternal = browser->GetActiveShellBrowser()->GetTab();
+
+	if (!tabInternal)
+	{
+		return std::nullopt;
+	}
+
+	return Tab(*tabInternal);
+}
+
 int Plugins::TabsApi::Create(sol::table createProperties)
 {
 	auto *targetBrowser = m_browserList->GetLastActive();
@@ -137,6 +156,15 @@ int Plugins::TabsApi::Create(sol::table createProperties)
 	}
 
 	auto navigateParams = NavigateParams::Normal(pidlDirectory.get());
+
+	sol::optional<std::wstring> select = createProperties[TabConstants::SELECT];
+	unique_pidl_absolute pidlSelect;
+
+	if (select && SUCCEEDED(ParseDisplayNameForNavigation(select->c_str(), pidlSelect)))
+	{
+		navigateParams.itemsToSelect.emplace_back(pidlSelect.get());
+	}
+
 	auto &newTab = targetBrowser->GetActiveTabBar()->CreateNewTab(navigateParams, tabSettings,
 		&folderSettings);
 

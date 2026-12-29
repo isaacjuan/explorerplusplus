@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "App.h"
+#include "AiClient.h"
 #include "AppInfo.h"
 #include "Bookmarks/BookmarkTree.h"
 #include "Browser.h"
@@ -295,6 +296,8 @@ void App::SetUpAppServices()
 {
 	m_appServices.SetAcceleratorManager(&m_acceleratorManager);
 	m_appServices.SetAppController(this);
+	m_aiClient = std::make_unique<AiClient>(&m_config, &m_runtime);
+	m_appServices.SetAiClient(m_aiClient.get());
 	m_appServices.SetApplicationModel(&m_applicationModel);
 	m_appServices.SetBookmarkTree(m_bookmarkTree.get());
 	m_appServices.SetBrowserList(&m_browserList);
@@ -331,7 +334,7 @@ void App::SetUpAppServices()
 
 void App::InitializePlugins()
 {
-	if (!m_featureList.IsEnabled(Feature::Plugins))
+	if (!m_config.enablePlugins && !m_featureList.IsEnabled(Feature::Plugins))
 	{
 		return;
 	}
@@ -356,12 +359,32 @@ bool App::IsModelessDialogMessage(MSG *msg)
 	return false;
 }
 
+bool App::IsToggleTerminalKey(const MSG &msg) const
+{
+	auto accelerator = m_acceleratorManager.GetAcceleratorForCommand(IDM_VIEW_TERMINAL);
+
+	if (!accelerator || (msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN)
+		|| msg.wParam != accelerator->key)
+	{
+		return false;
+	}
+
+	auto matches = [&accelerator](BYTE flag, int key)
+	{ return ((accelerator->fVirt & flag) != 0) == (GetKeyState(key) < 0); };
+	return matches(FCONTROL, VK_CONTROL) && matches(FSHIFT, VK_SHIFT) && matches(FALT, VK_MENU);
+}
+
 bool App::MaybeTranslateAccelerator(MSG *msg)
 {
 	for (auto *browser : m_browserList.GetList())
 	{
 		if (IsChild(browser->GetView()->GetHWND(), msg->hwnd))
 		{
+			if (browser->GetView()->IsTerminalWindow(msg->hwnd) && !IsToggleTerminalKey(*msg))
+			{
+				return false;
+			}
+
 			return TranslateAccelerator(browser->GetView()->GetHWND(),
 				m_acceleratorManager.GetAcceleratorTable(), msg);
 		}

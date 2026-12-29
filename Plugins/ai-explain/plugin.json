@@ -1,0 +1,15 @@
+{
+  "name": "AI: explain selected file",
+  "description": "Asks the configured AI to explain the selected file (source code, text, PDF, Office, image or scan) and shows the answer. Configure the AI endpoint, model and API key in Tools -> Options -> AI.",
+  "file": "init.lua",
+  "version": "1.0",
+  "author": "local",
+  "std_libs_required": ["base", "table", "string"],
+  "commands": [
+    {
+      "key": "Alt+Shift+E",
+      "name": "ai_explain",
+      "description": "Explain selected file with AI"
+    }
+  ]
+}

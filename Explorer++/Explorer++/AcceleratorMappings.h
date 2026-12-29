@@ -59,6 +59,7 @@ const std::unordered_map<std::wstring, int> ACCELERATOR_MAPPINGS = {
 	{ L"toggle_status_bar", IDM_VIEW_STATUSBAR },
 	{ L"toggle_folders", IDM_VIEW_FOLDERS },
 	{ L"toggle_display_window", IDM_VIEW_DISPLAYWINDOW },
+	{ L"toggle_terminal", IDM_VIEW_TERMINAL },
 
 	{ L"auto_arrange", IDM_VIEW_AUTOARRANGE },
 	{ L"toggle_hidden_files", IDM_VIEW_SHOWHIDDENFILES },

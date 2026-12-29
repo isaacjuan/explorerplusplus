@@ -1,0 +1,530 @@
+// Copyright (C) Explorer++ Project
+// SPDX-License-Identifier: GPL-3.0-only
+// See LICENSE in the top level directory
+
+#include "stdafx.h"
+#include "DetailsPanelView.h"
+#include "Plugins/TextExtractor.h"
+#include "Runtime.h"
+#include "RuntimeHelper.h"
+#include "ThemeManager.h"
+#include "../Helper/DpiCompatibility.h"
+#include "../Helper/StringHelper.h"
+#include "../Helper/WindowHelper.h"
+#include "../Helper/WindowSubclass.h"
+#include <wil/com.h>
+#include <richedit.h>
+#include <windowsx.h>
+#include <algorithm>
+
+#pragma comment(lib, "msimg32.lib")
+
+DetailsPanelView::DetailsPanelView(HWND parent, const Runtime *runtime,
+	const ThemeManager *themeManager) :
+	ViewBase(CreatePanel(parent), nullptr),
+	m_runtime(runtime),
+	m_themeManager(themeManager),
+	m_previewControl(CreateTextControl()),
+	m_messageControl(CreateTextControl()),
+	m_copyButton(CreateButton(COPY_BUTTON_ID, L"Copy")),
+	m_closeButton(CreateButton(CLOSE_BUTTON_ID, L"\u2715"))
+{
+	AddSubclass(std::make_unique<WindowSubclass>(GetHWND(),
+		std::bind_front(&DetailsPanelView::WndProc, this)));
+}
+
+HWND DetailsPanelView::CreatePanel(HWND parent)
+{
+	static bool classRegistered = false;
+
+	if (!classRegistered)
+	{
+		WNDCLASS windowClass = {};
+		windowClass.lpfnWndProc = DefWindowProc;
+		windowClass.hInstance = GetModuleHandle(nullptr);
+		windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
+		windowClass.lpszClassName = CLASS_NAME;
+		auto res = RegisterClass(&windowClass);
+		CHECK(res);
+
+		classRegistered = true;
+	}
+
+	HWND hwnd = CreateWindowEx(WS_EX_CONTROLPARENT, CLASS_NAME, L"", WS_CHILD | WS_CLIPCHILDREN, 0,
+		0, 0, 0, parent, nullptr, GetModuleHandle(nullptr), nullptr);
+	CHECK(hwnd);
+	return hwnd;
+}
+
+HWND DetailsPanelView::CreateTextControl()
+{
+	// The colors of a rich edit control are set by the WindowThemeManager.
+	HWND hwnd = CreateWindow(MSFTEDIT_CLASS, L"",
+		WS_CHILD | WS_VSCROLL | WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 0, 0, 0, 0,
+		GetHWND(), nullptr, GetModuleHandle(nullptr), nullptr);
+	CHECK(hwnd);
+
+	// The default limit is 32767 characters.
+	SendMessage(hwnd, EM_EXLIMITTEXT, 0, 4 * 1024 * 1024);
+	return hwnd;
+}
+
+HWND DetailsPanelView::CreateButton(WORD id, const wchar_t *text)
+{
+	HWND hwnd = CreateWindow(WC_BUTTON, text, WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0,
+		GetHWND(), reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)), GetModuleHandle(nullptr),
+		nullptr);
+	CHECK(hwnd);
+	return hwnd;
+}
+
+LRESULT DetailsPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+	switch (msg)
+	{
+	case WM_SIZE:
+		UpdateLayout();
+		break;
+
+	case WM_DPICHANGED_AFTERPARENT:
+		UpdateFonts();
+		break;
+
+	case WM_ERASEBKGND:
+		return 1;
+
+	case WM_PAINT:
+		OnPaint();
+		return 0;
+
+	case WM_TIMER:
+		if (wParam == PREVIEW_TIMER_ID)
+		{
+			KillTimer(hwnd, PREVIEW_TIMER_ID);
+			LoadPreview();
+			return 0;
+		}
+		break;
+
+	case WM_COMMAND:
+		if (HIWORD(wParam) == BN_CLICKED && lParam != 0)
+		{
+			OnCommand(LOWORD(wParam));
+			return 0;
+		}
+		break;
+
+	case WM_SETCURSOR:
+	case WM_LBUTTONUP:
+	{
+		POINT point;
+		GetCursorPos(&point);
+		ScreenToClient(hwnd, &point);
+		RECT bitmapRect = GetPreviewBitmapRect();
+
+		if (m_preview.bitmap && PtInRect(&bitmapRect, point))
+		{
+			if (msg == WM_SETCURSOR)
+			{
+				SetCursor(LoadCursor(nullptr, IDC_HAND));
+				return TRUE;
+			}
+
+			if (m_previewClickedCallback)
+			{
+				m_previewClickedCallback(m_previewPath);
+			}
+		}
+	}
+	break;
+	}
+
+	return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+void DetailsPanelView::OnCommand(WORD id)
+{
+	if (id == COPY_BUTTON_ID)
+	{
+		CHARRANGE all = { 0, -1 };
+		SendMessage(m_messageControl, EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&all));
+		SendMessage(m_messageControl, WM_COPY, 0, 0);
+	}
+	else if (id == CLOSE_BUTTON_ID)
+	{
+		m_hasMessage = false;
+		UpdateLayout();
+	}
+}
+
+int DetailsPanelView::Scale(int value) const
+{
+	return DpiCompatibility::GetInstance().ScaleValue(GetHWND(), value);
+}
+
+void DetailsPanelView::SetFont(const LOGFONT &font)
+{
+	m_unscaledFont = font;
+	UpdateFonts();
+}
+
+void DetailsPanelView::UpdateFonts()
+{
+	LOGFONT font = m_unscaledFont;
+
+	// The size of the font in the settings is meant for a display without scaling.
+	font.lfHeight = Scale(font.lfHeight);
+
+	LOGFONT titleFont = font;
+	titleFont.lfWeight = FW_BOLD;
+	m_font.reset(CreateFontIndirect(&font));
+	m_titleFont.reset(CreateFontIndirect(&titleFont));
+
+	for (HWND control : { m_previewControl, m_messageControl, m_copyButton, m_closeButton })
+	{
+		SetWindowFont(control, m_font.get(), TRUE);
+	}
+
+	UpdateLayout();
+}
+
+void DetailsPanelView::SetPreviewClickedCallback(
+	std::function<void(const std::wstring &path)> callback)
+{
+	m_previewClickedCallback = std::move(callback);
+}
+
+void DetailsPanelView::SetControlText(HWND control, const std::wstring &text)
+{
+	SetWindowText(control, text.c_str());
+
+	// Changing the text resets its color.
+	CHARFORMAT format = {};
+	format.cbSize = sizeof(format);
+	format.dwMask = CFM_COLOR;
+	format.crTextColor = m_themeManager->GetCurrentColorProvider()->GetTextColor();
+	SendMessage(control, EM_SETCHARFORMAT, SCF_ALL, reinterpret_cast<LPARAM>(&format));
+}
+
+void DetailsPanelView::SetDetails(const std::vector<std::wstring> &lines)
+{
+	m_details = lines;
+	UpdateLayout();
+}
+
+void DetailsPanelView::ShowMessage(const std::wstring &title, const std::wstring &text)
+{
+	m_messageTitle = title;
+	m_hasMessage = true;
+	SetControlText(m_messageControl, text);
+	UpdateLayout();
+}
+
+void DetailsPanelView::SetPreviewFile(const std::wstring &path)
+{
+	if (path == m_previewPath)
+	{
+		return;
+	}
+
+	ClearPreview();
+	m_previewPath = path;
+
+	if (path.empty())
+	{
+		KillTimer(GetHWND(), PREVIEW_TIMER_ID);
+	}
+	else
+	{
+		SetTimer(GetHWND(), PREVIEW_TIMER_ID, PREVIEW_DELAY, nullptr);
+	}
+}
+
+void DetailsPanelView::ClearPreview()
+{
+	// A preview that's still being loaded is ignored once it arrives.
+	m_previewId++;
+	m_preview = {};
+	UpdateLayout();
+}
+
+void DetailsPanelView::LoadPreview()
+{
+	RECT rect;
+	GetClientRect(GetHWND(), &rect);
+
+	SIZE size = { (std::max)(GetRectWidth(&rect), 64), (std::max)(GetMaxPreviewHeight(), 64) };
+	LoadPreviewAsync(m_weakPtrFactory.GetWeakPtr(), m_runtime, m_previewPath, size, m_previewId);
+}
+
+concurrencpp::null_result DetailsPanelView::LoadPreviewAsync(WeakPtr<DetailsPanelView> weakSelf,
+	const Runtime *runtime, std::wstring path, SIZE size, int previewId)
+{
+	co_await ResumeOnComStaThread(runtime);
+	auto preview = ReadPreview(path, size);
+	co_await ResumeOnUiThread(runtime);
+
+	if (!weakSelf || weakSelf->m_previewId != previewId)
+	{
+		co_return;
+	}
+
+	weakSelf->m_preview = std::move(preview);
+	weakSelf->SetControlText(weakSelf->m_previewControl, weakSelf->m_preview.text);
+	weakSelf->UpdateLayout();
+}
+
+DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path, SIZE size)
+{
+	Preview preview;
+
+	// Opening a cloud file that isn't on this machine would download it.
+	auto attributes = GetFileAttributes(path.c_str());
+	bool isOffline = attributes != INVALID_FILE_ATTRIBUTES
+		&& WI_IsAnyFlagSet(attributes,
+			FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN
+				| FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS);
+
+	wil::com_ptr_nothrow<IShellItemImageFactory> imageFactory;
+
+	if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&imageFactory)))
+		&& SUCCEEDED(imageFactory->GetImage(size,
+			SIIGBF_THUMBNAILONLY | (isOffline ? SIIGBF_INCACHEONLY : SIIGBF_RESIZETOFIT),
+			&preview.bitmap)))
+	{
+		return preview;
+	}
+
+	if (!isOffline)
+	{
+		preview.text = Utf8ToWide(Plugins::ExtractText(path,
+			{ .maxBytes = 4000, .documents = false, .ocr = false }, {})
+									  .text);
+	}
+
+	return preview;
+}
+
+int DetailsPanelView::GetPreviewTextHeight(int width) const
+{
+	// The number of lines depends on the width, as long lines are wrapped.
+	SetWindowPos(m_previewControl, nullptr, 0, 0, width, GetMaxPreviewHeight(),
+		SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+	POINTL first = {};
+	POINTL last = {};
+	auto length = GetWindowTextLength(m_previewControl);
+	SendMessage(m_previewControl, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&first), 0);
+	SendMessage(m_previewControl, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&last), length);
+	return last.y - first.y + Scale(24);
+}
+
+int DetailsPanelView::GetMaxPreviewHeight() const
+{
+	RECT rect;
+	GetClientRect(GetHWND(), &rect);
+	return GetRectHeight(&rect) * (m_hasMessage ? 30 : 50) / 100;
+}
+
+void DetailsPanelView::UpdateLayout()
+{
+	RECT client;
+	GetClientRect(GetHWND(), &client);
+
+	int margin = Scale(10);
+	RECT remaining = client;
+	InflateRect(&remaining, -margin, -margin);
+	m_layout = {};
+
+	bool showPreviewText = !m_preview.text.empty();
+
+	if (m_preview.bitmap || showPreviewText)
+	{
+		// The preview can be less high than the space that's available.
+		RECT bitmapRect = GetPreviewBitmapRect();
+		int height = m_preview.bitmap ? GetRectHeight(&bitmapRect)
+									  : GetPreviewTextHeight(GetRectWidth(&remaining));
+		m_layout.preview = remaining;
+		m_layout.preview.bottom = remaining.top + (std::min)(height, GetMaxPreviewHeight());
+
+		remaining.top = m_layout.preview.bottom + margin;
+	}
+
+	{
+		wil::unique_hdc_window hdc = wil::GetDC(GetHWND());
+		int height = 0;
+		DrawDetails(hdc.get(), remaining, DT_CALCRECT, &height);
+		m_layout.details = remaining;
+		m_layout.details.bottom = (std::min)(remaining.top + height, remaining.bottom);
+		remaining.top = m_layout.details.bottom + margin;
+	}
+
+	// Without a minimum height, the text of the message couldn't be read.
+	bool showMessage = m_hasMessage && GetRectWidth(&remaining) > 0;
+
+	if (showMessage)
+	{
+		int minMessageHeight = Scale(120);
+		remaining.top = (std::max)(client.top + margin,
+			(std::min)(remaining.top, remaining.bottom - minMessageHeight));
+
+		m_layout.separator = { client.left, remaining.top, client.right, remaining.top + 1 };
+		remaining.top += margin;
+
+		int buttonHeight = Scale(24);
+		RECT row = remaining;
+		row.bottom = row.top + buttonHeight;
+
+		m_layout.closeButton = row;
+		m_layout.closeButton.left = row.right - buttonHeight;
+		m_layout.messageTitle = row;
+		m_layout.messageTitle.right = m_layout.closeButton.left - Scale(4);
+
+		m_layout.copyButton = remaining;
+		m_layout.copyButton.top = remaining.bottom - buttonHeight;
+		m_layout.copyButton.right = remaining.left + Scale(60);
+
+		m_layout.message = remaining;
+		m_layout.message.top = row.bottom + Scale(6);
+		m_layout.message.bottom =
+			(std::max)(m_layout.message.top, m_layout.copyButton.top - Scale(6));
+	}
+
+	auto place = [](HWND control, const RECT &rect, bool show)
+	{
+		SetWindowPos(control, nullptr, rect.left, rect.top, GetRectWidth(&rect),
+			GetRectHeight(&rect),
+			SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+	};
+	place(m_previewControl, m_layout.preview, showPreviewText);
+	place(m_messageControl, m_layout.message, showMessage);
+	place(m_copyButton, m_layout.copyButton, showMessage);
+	place(m_closeButton, m_layout.closeButton, showMessage);
+
+	InvalidateRect(GetHWND(), nullptr, FALSE);
+}
+
+void DetailsPanelView::OnPaint()
+{
+	PAINTSTRUCT ps;
+	HDC paintDc = BeginPaint(GetHWND(), &ps);
+
+	RECT client;
+	GetClientRect(GetHWND(), &client);
+
+	{
+		// Drawing to the window directly would cause it to flicker.
+		wil::unique_hdc hdc(CreateCompatibleDC(paintDc));
+		wil::unique_hbitmap buffer(
+			CreateCompatibleBitmap(paintDc, client.right, (std::max)(client.bottom, 1L)));
+		auto selectBuffer = wil::SelectObject(hdc.get(), buffer.get());
+		const auto *colors = m_themeManager->GetCurrentColorProvider();
+
+		FillRect(hdc.get(), &client, colors->GetBackgroundBrush());
+		SetBkMode(hdc.get(), TRANSPARENT);
+		SetTextColor(hdc.get(), colors->GetTextColor());
+
+		if (m_preview.bitmap)
+		{
+			DrawPreviewBitmap(hdc.get());
+		}
+
+		DrawDetails(hdc.get(), m_layout.details, 0, nullptr);
+
+		if (!IsRectEmpty(&m_layout.messageTitle))
+		{
+			FillRect(hdc.get(), &m_layout.separator, colors->GetBorderBrush());
+
+			auto selectFont = wil::SelectObject(hdc.get(), m_titleFont.get());
+			DrawText(hdc.get(), m_messageTitle.c_str(), -1, &m_layout.messageTitle,
+				DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+		}
+
+		BitBlt(paintDc, 0, 0, client.right, client.bottom, hdc.get(), 0, 0, SRCCOPY);
+	}
+
+	EndPaint(GetHWND(), &ps);
+}
+
+// Draws the details or, if additionalFormat contains DT_CALCRECT, only determines their height.
+void DetailsPanelView::DrawDetails(HDC hdc, RECT rect, UINT additionalFormat, int *height) const
+{
+	int top = rect.top;
+
+	for (size_t i = 0; i < m_details.size(); i++)
+	{
+		if (m_details[i].empty())
+		{
+			continue;
+		}
+
+		auto selectFont = wil::SelectObject(hdc, i == 0 ? m_titleFont.get() : m_font.get());
+		constexpr UINT format = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
+
+		RECT lineRect = { rect.left, top, rect.right, rect.bottom };
+		RECT measuredRect = lineRect;
+		DrawText(hdc, m_details[i].c_str(), -1, &measuredRect, format | DT_CALCRECT);
+
+		if (WI_IsFlagClear(additionalFormat, DT_CALCRECT))
+		{
+			DrawText(hdc, m_details[i].c_str(), -1, &lineRect, format);
+		}
+
+		top = measuredRect.bottom + Scale(2);
+	}
+
+	if (height)
+	{
+		*height = top - rect.top;
+	}
+}
+
+// Returns the area of the image: as large as possible, but not larger than the image itself.
+RECT DetailsPanelView::GetPreviewBitmapRect() const
+{
+	BITMAP info;
+
+	if (!m_preview.bitmap || !GetObject(m_preview.bitmap.get(), sizeof(info), &info))
+	{
+		return {};
+	}
+
+	RECT client;
+	GetClientRect(GetHWND(), &client);
+	int margin = Scale(10);
+	int maxWidth = (std::max)(1, GetRectWidth(&client) - 2 * margin);
+	int maxHeight = (std::max)(1, GetMaxPreviewHeight());
+
+	double scale = (std::min)({ 1.0, static_cast<double>(maxWidth) / info.bmWidth,
+		static_cast<double>(maxHeight) / info.bmHeight });
+	int width = (std::max)(1, static_cast<int>(info.bmWidth * scale));
+	int height = (std::max)(1, static_cast<int>(info.bmHeight * scale));
+	int left = margin + (maxWidth - width) / 2;
+	return { left, margin, left + width, margin + height };
+}
+
+void DetailsPanelView::DrawPreviewBitmap(HDC hdc) const
+{
+	BITMAP info;
+	RECT rect = GetPreviewBitmapRect();
+
+	if (IsRectEmpty(&rect) || !GetObject(m_preview.bitmap.get(), sizeof(info), &info))
+	{
+		return;
+	}
+
+	wil::unique_hdc source(CreateCompatibleDC(hdc));
+	auto selectBitmap = wil::SelectObject(source.get(), m_preview.bitmap.get());
+
+	// The bitmaps the shell returns have an alpha channel (which is fully opaque for a photo).
+	SetStretchBltMode(hdc, HALFTONE);
+	BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+
+	if (info.bmBitsPixel != 32
+		|| !AlphaBlend(hdc, rect.left, rect.top, GetRectWidth(&rect), GetRectHeight(&rect),
+			source.get(), 0, 0, info.bmWidth, info.bmHeight, blend))
+	{
+		StretchBlt(hdc, rect.left, rect.top, GetRectWidth(&rect), GetRectHeight(&rect),
+			source.get(), 0, 0, info.bmWidth, info.bmHeight, SRCCOPY);
+	}
+}

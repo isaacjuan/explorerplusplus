@@ -5,6 +5,7 @@
 #pragma once
 
 #include "AcceleratorManager.h"
+#include "AiClient.h"
 #include "AppControllerFake.h"
 #include "AppServices.h"
 #include "ApplicationModel.h"
@@ -72,6 +73,7 @@ protected:
 
 	FeatureList m_featureList;
 	Config m_config;
+	AiClient m_aiClient{ &m_config, &m_runtime };
 	Win32ResourceLoader m_resourceLoader;
 	AcceleratorManager m_acceleratorManager;
 	ModelessDialogList m_modelessDialogList;

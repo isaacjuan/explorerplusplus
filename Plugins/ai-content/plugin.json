@@ -1,0 +1,14 @@
+{
+  "name": "AI: understand content",
+  "description": "Summarizes files, extracts key facts, explains what changed between two versions and shows the text of a scan. Works with text, PDF, Office files, images and scanned PDFs. Read-only.",
+  "file": "init.lua",
+  "version": "1.0",
+  "author": "local",
+  "std_libs_required": ["base", "table", "string", "math"],
+  "commands": [
+    { "key": "Alt+Shift+U", "name": "ai_summarize", "description": "Summarize the selected files" },
+    { "key": "Alt+Shift+X", "name": "ai_extract", "description": "Extract key facts from the selected files" },
+    { "key": "Alt+Shift+V", "name": "ai_compare", "description": "Explain the differences between two selected files" },
+    { "key": "Alt+Shift+O", "name": "show_text", "description": "Show the text of the selected file" }
+  ]
+}

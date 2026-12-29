@@ -102,6 +102,7 @@ WindowStorageData BuildV2FallbackReferenceWindow(TestStorageType storageType)
 		.treeViewWidth = 117,
 		.displayWindowWidth = 66,
 		.displayWindowHeight = 595,
+		.terminalHeight = 0,
 	};
 }
 

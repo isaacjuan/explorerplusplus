@@ -1,0 +1,12 @@
+{
+  "name": "File cleanup",
+  "description": "Finds duplicate files and files that can probably be removed. Doesn't use AI. Files are only moved to the Recycle Bin after you select and confirm them.",
+  "file": "init.lua",
+  "version": "1.0",
+  "author": "local",
+  "std_libs_required": ["base", "table", "string", "math", "os"],
+  "commands": [
+    { "key": "Alt+Shift+D", "name": "find_duplicates", "description": "Find duplicate files in the current folder" },
+    { "key": "Alt+Shift+C", "name": "find_cleanup", "description": "Find files that can probably be removed" }
+  ]
+}

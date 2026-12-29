@@ -38,6 +38,7 @@ class ShellBrowser;
 class ShellBrowserEvents;
 class StatusBarView;
 class TabEvents;
+class TerminalPanelView;
 class ThemeManager;
 class ThemeWindowTracker;
 class WindowThemeManager;
@@ -66,6 +67,7 @@ public:
 		int treeViewWidth = LayoutDefaults::DEFAULT_TREEVIEW_WIDTH;
 		int displayWindowWidth = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_WIDTH;
 		int displayWindowHeight = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_HEIGHT;
+		int terminalHeight = LayoutDefaults::DEFAULT_TERMINAL_HEIGHT;
 	};
 
 	BrowserViewImpl(Browser *browser, const RECT &bounds, const PanelSizes &layoutSizes,
@@ -81,6 +83,7 @@ public:
 
 	FoldersPaneView *GetFoldersPaneView() const;
 	DisplayWindowView *GetDisplayWindowView() const;
+	TerminalPanelView *GetTerminalPanelView() const;
 	StatusBarView *GetStatusBarView() const;
 
 	void Show(WindowShowState showState);
@@ -94,6 +97,8 @@ public:
 	MainToolbarView *GetMainToolbarView() const override;
 	AddressBarView *GetAddressBarView() const override;
 	void FocusNextWindow(FocusChangeDirection direction) override;
+	bool ShowMessageInPanel(const std::wstring &title, const std::wstring &text) override;
+	bool IsTerminalWindow(HWND hwnd) const override;
 
 	// ViewBase
 	void InvalidateLayout() override;
@@ -104,8 +109,15 @@ private:
 	static constexpr int TREEVIEW_MINIMUM_WIDTH = 70_px;
 	static constexpr double TREEVIEW_MAXIMUM_WIDTH_PERCENTAGE = 0.8;
 
-	static constexpr int DISPLAY_WINDOW_MINIMUM_WIDTH = 70_px;
+	// The width only applies when the display window is docked to the right, in which case it shows the
+	// details panel. That wouldn't be readable if it was narrower than this.
+	static constexpr int DISPLAY_WINDOW_MINIMUM_WIDTH = 240_px;
+
 	static constexpr int DISPLAY_WINDOW_MINIMUM_HEIGHT = 70_px;
+
+	static constexpr int TERMINAL_DEFAULT_HEIGHT = 240_px;
+	static constexpr int TERMINAL_MINIMUM_HEIGHT = 90_px;
+	static constexpr double TERMINAL_MAXIMUM_HEIGHT_PERCENTAGE = 0.7;
 
 	struct PanelLayout
 	{
@@ -114,6 +126,7 @@ private:
 		std::optional<RECT> tabBarBacking;
 		RECT tabContent;
 		std::optional<RECT> displayWindow;
+		std::optional<RECT> terminal;
 		std::optional<RECT> statusBar;
 	};
 
@@ -130,6 +143,7 @@ private:
 	void OnFoldersPaneResizeRequested(int updatedWidth);
 	void OnDisplayWindowResizeRequested(DisplayWindowView::ResizeDimension dimension,
 		int updatedSize);
+	void OnTerminalResizeRequested(int updatedHeight);
 
 	void MaybeUpdateTabBarVisibility();
 	void ShowTabBar();
@@ -186,6 +200,7 @@ private:
 
 	std::unique_ptr<FoldersPaneView> m_foldersPaneView;
 	std::unique_ptr<DisplayWindowView> m_displayWindowView;
+	std::unique_ptr<TerminalPanelView> m_terminalPanelView;
 	std::unique_ptr<StatusBarView> m_statusBarView;
 
 	WeakPtrFactory<BrowserViewImpl> m_weakPtrFactory{ this };

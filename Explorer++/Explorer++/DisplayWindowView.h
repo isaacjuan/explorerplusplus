@@ -4,12 +4,14 @@
 
 #pragma once
 
+#include "DetailsPanelView.h"
 #include "ViewBase.h"
 #include <boost/signals2.hpp>
 #include <wil/com.h>
 #include <wil/resource.h>
 #include <gdiplus.h>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -27,7 +29,10 @@ public:
 
 	using ResizeRequestedCallback = std::function<void(ResizeDimension dimension, int updatedSize)>;
 
-	DisplayWindowView(HWND parent, const Config *config);
+	// runtime and themeManager are needed for the details panel. Without them, the window looks the same
+	// in every position.
+	DisplayWindowView(HWND parent, const Config *config, const Runtime *runtime = nullptr,
+		const ThemeManager *themeManager = nullptr);
 	~DisplayWindowView();
 
 	void SetDelegate(DisplayWindowViewDelegate *delegate);
@@ -37,6 +42,10 @@ public:
 	void ClearBuffer();
 	void SetThumbnail(const std::wstring &filePath);
 	void ClearThumbnail();
+
+	// Shows a message in the details panel. Returns false if the panel isn't visible, which is the case
+	// when the display window is hidden, or docked to the bottom.
+	bool ShowMessage(const std::wstring &title, const std::wstring &text);
 
 	void SetResizeRequestedCallback(ResizeRequestedCallback callback);
 
@@ -71,13 +80,19 @@ private:
 	void ExtractThumbnailImageInternal(ThumbnailEntry *pte);
 	void CancelThumbnailExtraction();
 
+	bool IsDetailsPanelVisible() const;
+	void UpdateDetailsPanel();
 	void InvalidateWindow();
 	void OnFontConfigChanged();
 
 	DisplayWindowViewDelegate *m_delegate = nullptr;
 	const Config *const m_config;
+	const ThemeManager *const m_themeManager;
 
 	std::vector<boost::signals2::scoped_connection> m_connections;
+
+	// Fills the window when it's docked to the right, apart from the edge that's used to resize it.
+	std::unique_ptr<DetailsPanelView> m_detailsPanel;
 
 	wil::com_ptr_nothrow<IImageList> m_systemImageList;
 	int m_folderIconWidth;

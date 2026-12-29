@@ -49,6 +49,7 @@
 #include <memory>
 #include <vector>
 
+class AiClient;
 class BookmarkTree;
 class ColorRuleModel;
 class ResourceLoader;
@@ -81,6 +82,7 @@ private:
 	void SetUpAppServices();
 	void InitializePlugins();
 	bool IsModelessDialogMessage(MSG *msg);
+	bool IsToggleTerminalKey(const MSG &msg) const;
 	bool MaybeTranslateAccelerator(MSG *msg);
 
 	// AppController
@@ -146,6 +148,9 @@ private:
 	Plugins::PluginMenuItemsRegistry m_pluginMenuItemsRegistry;
 	Plugins::PluginCommandManager m_pluginCommandManager;
 	Plugins::PluginManager m_pluginManager;
+
+	// AI support (used by Lua plugins through the ai.* API)
+	std::unique_ptr<AiClient> m_aiClient;
 
 	concurrencpp::timer m_saveSettingsTimer;
 

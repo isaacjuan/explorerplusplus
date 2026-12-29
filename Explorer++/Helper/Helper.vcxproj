@@ -784,6 +784,7 @@
     <ClCompile Include="ComboBox.cpp" />
     <ClCompile Include="ComboBoxHelper.cpp" />
     <ClCompile Include="Console.cpp" />
+    <ClCompile Include="HttpClient.cpp" />
     <ClCompile Include="Controls.cpp" />
     <ClCompile Include="D2DHelper.cpp" />
     <ClCompile Include="DataExchangeHelper.cpp" />
@@ -955,6 +956,7 @@
     <ClInclude Include="SetDefaultFileManager.h" />
     <ClInclude Include="ShellDropTargetDelegate.h" />
     <ClInclude Include="ShellHelper.h" />
+    <ClInclude Include="HttpClient.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="StringHelper.h" />
     <ClInclude Include="TabHelper.h" />

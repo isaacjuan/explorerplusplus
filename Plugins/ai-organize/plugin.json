@@ -1,0 +1,11 @@
+{
+  "name": "AI: organize folder",
+  "description": "Suggests subfolders for the files in the current folder, based on their names. Files are only moved after you review the list, and the last run can be undone.",
+  "file": "init.lua",
+  "version": "2.0",
+  "author": "local",
+  "std_libs_required": ["base", "table", "string", "math"],
+  "commands": [
+    { "key": "Alt+Shift+G", "name": "ai_organize", "description": "Organize the current folder" }
+  ]
+}

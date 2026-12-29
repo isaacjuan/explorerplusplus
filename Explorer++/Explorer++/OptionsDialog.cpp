@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "OptionsDialog.h"
 #include "AdvancedOptionsPage.h"
+#include "AiOptionsPage.h"
 #include "AppearanceOptionsPage.h"
 #include "DarkModeManager.h"
 #include "DefaultSettingsOptionsPage.h"
@@ -148,6 +149,8 @@ void OptionsDialog::AddPages()
 	AddPage(std::make_unique<DefaultSettingsOptionsPage>(m_hDlg, m_resourceLoader, m_config,
 		std::bind(&OptionsDialog::OnSettingChanged, this), m_tipWnd));
 	AddPage(std::make_unique<AdvancedOptionsPage>(m_hDlg, m_resourceLoader, m_config,
+		std::bind(&OptionsDialog::OnSettingChanged, this), m_tipWnd));
+	AddPage(std::make_unique<AiOptionsPage>(m_hDlg, m_resourceLoader, m_config,
 		std::bind(&OptionsDialog::OnSettingChanged, this), m_tipWnd));
 }
 

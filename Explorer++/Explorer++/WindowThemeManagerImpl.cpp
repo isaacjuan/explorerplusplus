@@ -525,6 +525,10 @@ void WindowThemeManagerImpl::ApplyThemeToScrollBar(HWND hwnd, bool enableDarkMod
 				std::bind_front(&WindowThemeManagerImpl::ScrollBarSubclass, this)));
 		}
 	}
+	else
+	{
+		SetWindowTheme(hwnd, enableDarkMode ? L"DarkMode_Explorer" : nullptr, nullptr);
+	}
 }
 
 void WindowThemeManagerImpl::ApplyThemeToUpDownControl(HWND hwnd)

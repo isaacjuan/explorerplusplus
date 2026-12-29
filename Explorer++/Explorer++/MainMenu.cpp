@@ -50,7 +50,7 @@ void MainMenu::BuildMenu(Browser *browser, AppServices *appServices)
 	BuildGoMenu(browser, appServices);
 	BuildBookmarksMenu(browser, appServices);
 	BuildToolsMenu(browser, appServices->GetFeatureList(),
-		appServices->GetPluginMenuItemsRegistry());
+		appServices->GetPluginMenuItemsRegistry(), appServices->GetConfig());
 	BuildWindowMenu();
 	BuildHelpMenu();
 }
@@ -153,6 +153,7 @@ void MainMenu::BuildViewMenu(Browser *browser, AppServices *appServices)
 	AppendItem(menuView, IDM_VIEW_STATUSBAR, IDS_VIEW_STATUSBAR);
 	AppendItem(menuView, IDM_VIEW_FOLDERS, IDS_VIEW_FOLDERS);
 	AppendItem(menuView, IDM_VIEW_DISPLAYWINDOW, IDS_VIEW_DISPLAYWINDOW);
+	AppendItem(menuView, IDM_VIEW_TERMINAL, IDS_VIEW_TERMINAL);
 
 	auto *toolbarsMenuView = AppendSubMenu(menuView, IDS_VIEW_TOOLBARS_POPUP);
 	m_childMenus.push_back(std::make_unique<ToolbarOptionsMenu>(toolbarsMenuView,
@@ -329,12 +330,12 @@ void MainMenu::BuildBookmarksMenu(Browser *browser, AppServices *appServices)
 }
 
 void MainMenu::BuildToolsMenu(Browser *browser, const FeatureList *featureList,
-	Plugins::PluginMenuItemsRegistry *pluginMenuItemsRegistry)
+	Plugins::PluginMenuItemsRegistry *pluginMenuItemsRegistry, const Config *config)
 {
 	auto *menuView = AppendSubMenu(m_rootMenuView, IDS_TOOLS_POPUP);
 
 	m_childMenus.push_back(std::make_unique<ToolsMenu>(menuView, m_acceleratorManager, browser,
-		featureList, pluginMenuItemsRegistry, m_resourceLoader));
+		featureList, pluginMenuItemsRegistry, m_resourceLoader, config));
 }
 
 void MainMenu::BuildWindowMenu()
@@ -603,6 +604,9 @@ std::optional<UINT> MainMenu::MaybeGetHelpTextIdForCommand(WORD id)
 	case IDM_VIEW_DISPLAYWINDOW:
 		return IDS_VIEW_DISPLAYWINDOW_HELP_TEXT;
 
+	case IDM_VIEW_TERMINAL:
+		return IDS_VIEW_TERMINAL_HELP_TEXT;
+
 	case IDM_VIEW_DECREASE_TEXT_SIZE:
 		return IDS_VIEW_DECREASE_TEXT_SIZE_HELP_TEXT;
 
@@ -696,6 +700,12 @@ MenuItemCheckedCallback MainMenu::MaybeGetCheckedCallback(WORD id) const
 		return [this]
 		{
 			return m_config->showDisplayWindow.get();
+		};
+
+	case IDM_VIEW_TERMINAL:
+		return [this]
+		{
+			return m_config->showTerminal.get();
 		};
 
 	case IDM_VIEW_AUTOARRANGE:

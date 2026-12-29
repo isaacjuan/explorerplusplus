@@ -220,6 +220,7 @@ const wchar_t SETTING_SELECTED_TAB[] = L"SelectedTab";
 const wchar_t SETTING_TREEVIEW_WIDTH[] = L"TreeViewWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_WIDTH[] = L"DisplayWindowWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_HEIGHT[] = L"DisplayWindowHeight";
+const wchar_t SETTING_TERMINAL_HEIGHT[] = L"TerminalHeight";
 
 const wchar_t TABS_NODE_NAME[] = L"Tabs";
 const wchar_t MAIN_REBAR_NODE_NAME[] = L"Toolbars";
@@ -328,6 +329,9 @@ std::optional<WindowStorageData> LoadWindow(IXMLDOMNode *rootNode, IXMLDOMNode *
 		GetIntSetting(settingsNode.get(), V1::SETTING_DISPLAY_WINDOW_HEIGHT, displayWindowHeight);
 	}
 
+	int terminalHeight = LayoutDefaults::DEFAULT_TERMINAL_HEIGHT;
+	XMLSettings::GetIntFromMap(attributeMap.get(), SETTING_TERMINAL_HEIGHT, terminalHeight);
+
 	std::vector<RebarBandStorageData> mainRebarInfo;
 
 	wil::com_ptr_nothrow<IXMLDOMNode> mainRebarNode;
@@ -366,7 +370,8 @@ std::optional<WindowStorageData> LoadWindow(IXMLDOMNode *rootNode, IXMLDOMNode *
 		.mainToolbarLayout = mainToolbarLayout,
 		.treeViewWidth = treeViewWidth,
 		.displayWindowWidth = displayWindowWidth,
-		.displayWindowHeight = displayWindowHeight };
+		.displayWindowHeight = displayWindowHeight,
+		.terminalHeight = terminalHeight };
 }
 
 std::vector<WindowStorageData> Load(IXMLDOMNode *rootNode, IXMLDOMNode *windowsNode)
@@ -431,6 +436,8 @@ void SaveWindow(IXMLDOMDocument *xmlDocument, IXMLDOMNode *windowsNode,
 		XMLSettings::EncodeIntValue(window.displayWindowWidth));
 	XMLSettings::AddAttributeToNode(xmlDocument, windowNode.get(), SETTING_DISPLAY_WINDOW_HEIGHT,
 		XMLSettings::EncodeIntValue(window.displayWindowHeight));
+	XMLSettings::AddAttributeToNode(xmlDocument, windowNode.get(), SETTING_TERMINAL_HEIGHT,
+		XMLSettings::EncodeIntValue(window.terminalHeight));
 
 	wil::com_ptr_nothrow<IXMLDOMElement> tabsNode;
 	auto tabsNodeName = wil::make_bstr_nothrow(TABS_NODE_NAME);

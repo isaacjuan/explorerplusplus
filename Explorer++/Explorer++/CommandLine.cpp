@@ -86,6 +86,8 @@ std::variant<Settings, ExitInfo> Parse(const std::wstring &commandLine)
 	privateCommands->add_option(WideToUtf8(PASTE_SYMLINKS_ARGUMENT),
 		settings.pasteSymLinksDestination);
 
+	privateCommands->add_option(WideToUtf8(TERMINAL_HOST_ARGUMENT), settings.terminalHostPipeId);
+
 	app.add_flag("--enable-logging", settings.enableLogging, "Enable logging");
 
 	std::map<std::string, Feature> featureMap;

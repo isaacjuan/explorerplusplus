@@ -29,6 +29,7 @@
 #include "StatusBarView.h"
 #include "TabBar.h"
 #include "TabEvents.h"
+#include "Terminal/TerminalPanelView.h"
 #include "ThemeWindowTracker.h"
 #include "WindowMenuView.h"
 #include "../Helper/DpiCompatibility.h"
@@ -182,6 +183,8 @@ void BrowserViewImpl::SetUpLayoutListeners(TabEvents *tabEvents)
 	m_connections.push_back(m_config->displayWindowVertical.addObserver(
 		std::bind(&BrowserViewImpl::UpdateLayout, this)));
 	m_connections.push_back(
+		m_config->showTerminal.addObserver(std::bind(&BrowserViewImpl::UpdateLayout, this)));
+	m_connections.push_back(
 		m_config->showTabBarAtBottom.addObserver(std::bind(&BrowserViewImpl::UpdateLayout, this)));
 	m_connections.push_back(
 		m_config->extendTabControl.addObserver(std::bind(&BrowserViewImpl::UpdateLayout, this)));
@@ -198,9 +201,14 @@ void BrowserViewImpl::CreateViews(const ThemeManager *themeManager)
 	m_foldersPaneView->SetResizeRequestedCallback(
 		std::bind_front(&BrowserViewImpl::OnFoldersPaneResizeRequested, this));
 
-	m_displayWindowView = std::make_unique<DisplayWindowView>(GetHWND(), m_config);
+	m_displayWindowView =
+		std::make_unique<DisplayWindowView>(GetHWND(), m_config, m_runtime, themeManager);
 	m_displayWindowView->SetResizeRequestedCallback(
 		std::bind_front(&BrowserViewImpl::OnDisplayWindowResizeRequested, this));
+
+	m_terminalPanelView = std::make_unique<TerminalPanelView>(GetHWND(), themeManager);
+	m_terminalPanelView->SetResizeRequestedCallback(
+		std::bind_front(&BrowserViewImpl::OnTerminalResizeRequested, this));
 
 	m_statusBarView = std::make_unique<StatusBarView>(this, m_config);
 }
@@ -239,6 +247,24 @@ void BrowserViewImpl::OnDisplayWindowResizeRequested(DisplayWindowView::ResizeDi
 	}
 
 	UpdateLayout();
+}
+
+void BrowserViewImpl::OnTerminalResizeRequested(int updatedHeight)
+{
+	m_panelSizes.terminalHeight = updatedHeight;
+
+	UpdateLayout();
+}
+
+bool BrowserViewImpl::IsTerminalWindow(HWND hwnd) const
+{
+	return IsChild(m_terminalPanelView->GetHWND(), hwnd)
+		&& GetParent(hwnd) != m_terminalPanelView->GetHWND();
+}
+
+bool BrowserViewImpl::ShowMessageInPanel(const std::wstring &title, const std::wstring &text)
+{
+	return m_displayWindowView->ShowMessage(title, text);
 }
 
 void BrowserViewImpl::MaybeUpdateTabBarVisibility()
@@ -309,6 +335,11 @@ FoldersPaneView *BrowserViewImpl::GetFoldersPaneView() const
 DisplayWindowView *BrowserViewImpl::GetDisplayWindowView() const
 {
 	return m_displayWindowView.get();
+}
+
+TerminalPanelView *BrowserViewImpl::GetTerminalPanelView() const
+{
+	return m_terminalPanelView.get();
 }
 
 StatusBarView *BrowserViewImpl::GetStatusBarView() const
@@ -464,6 +495,7 @@ void BrowserViewImpl::UpdateLayout()
 	batch.PlaceOrHide(m_browser->GetActivePane()->GetView()->GetTabBarBackingView()->GetHWND(),
 		panelLayout.tabBarBacking);
 	batch.PlaceOrHide(m_displayWindowView->GetHWND(), panelLayout.displayWindow);
+	batch.PlaceOrHide(m_terminalPanelView->GetHWND(), panelLayout.terminal);
 	batch.PlaceOrHide(m_statusBarView->GetHWND(), panelLayout.statusBar);
 
 	auto *tabBar = m_browser->GetActivePane()->GetTabBar();
@@ -516,6 +548,23 @@ BrowserViewImpl::PanelLayout BrowserViewImpl::DeterminePanelLayout()
 	if (m_config->showDisplayWindow.get() && !m_config->displayWindowVertical.get())
 	{
 		layout.displayWindow = layoutRect.TakeBottom(m_panelSizes.displayWindowHeight);
+	}
+
+	if (m_config->showTerminal.get())
+	{
+		if (m_panelSizes.terminalHeight == LayoutDefaults::DEFAULT_TERMINAL_HEIGHT)
+		{
+			m_panelSizes.terminalHeight =
+				dpiCompatibility.ScaleValue(GetHWND(), TERMINAL_DEFAULT_HEIGHT);
+		}
+
+		// The height that was chosen is kept, so that it's restored once the window is large enough.
+		int maxHeight = static_cast<int>(
+			TERMINAL_MAXIMUM_HEIGHT_PERCENTAGE * GetRectHeight(&browserClientRect));
+		int minHeight = std::min(
+			dpiCompatibility.ScaleValue(GetHWND(), TERMINAL_MINIMUM_HEIGHT), maxHeight);
+		layout.terminal =
+			layoutRect.TakeBottom(std::clamp(m_panelSizes.terminalHeight, minHeight, maxHeight));
 	}
 
 	int tabStripHeight =

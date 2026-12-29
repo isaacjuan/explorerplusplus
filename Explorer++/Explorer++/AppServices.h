@@ -7,6 +7,7 @@
 #include <tuple>
 
 class AcceleratorManager;
+class AiClient;
 class AppController;
 class BookmarkTree;
 class BrowserList;
@@ -79,6 +80,10 @@ public:
 	AcceleratorManager *GetAcceleratorManager();
 	const AcceleratorManager *GetAcceleratorManager() const;
 	void SetAcceleratorManager(AcceleratorManager *acceleratorManager);
+
+	AiClient *GetAiClient();
+	const AiClient *GetAiClient() const;
+	void SetAiClient(AiClient *aiClient);
 
 	AppController *GetAppController();
 	const AppController *GetAppController() const;
@@ -219,7 +224,7 @@ private:
 	template <class T>
 	void Set(T *service);
 
-	std::tuple<AcceleratorManager *, AppController *, Applications::ApplicationModel *,
+	std::tuple<AcceleratorManager *, AiClient *, AppController *, Applications::ApplicationModel *,
 		BookmarkTree *, BrowserList *, BrowserFactory *, CachedIcons *, ClipboardWatcher *,
 		ColorRuleModel *, const CommandLine::Settings *, Config *, DarkModeManager *, DriveModel *,
 		FeatureList *, FileActionHandler *, FrequentLocationsModel *, HistoryModel *, IconFetcher *,

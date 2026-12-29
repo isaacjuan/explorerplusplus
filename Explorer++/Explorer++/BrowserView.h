@@ -5,6 +5,7 @@
 #pragma once
 
 #include "ViewBase.h"
+#include <string>
 
 class AddressBarView;
 class MainToolbarView;
@@ -29,4 +30,19 @@ public:
 	virtual AddressBarView *GetAddressBarView() const = 0;
 
 	virtual void FocusNextWindow(FocusChangeDirection direction) = 0;
+
+	// Shows a message in the details panel. Returns false if the panel isn't visible.
+	virtual bool ShowMessageInPanel(const std::wstring &title, const std::wstring &text)
+	{
+		UNREFERENCED_PARAMETER(title);
+		UNREFERENCED_PARAMETER(text);
+		return false;
+	}
+
+	// Within the terminal, keys are handled by the terminal, rather than being used as shortcuts.
+	virtual bool IsTerminalWindow(HWND hwnd) const
+	{
+		UNREFERENCED_PARAMETER(hwnd);
+		return false;
+	}
 };

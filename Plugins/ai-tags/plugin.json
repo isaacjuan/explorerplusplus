@@ -1,0 +1,12 @@
+{
+  "name": "AI: tags",
+  "description": "Suggests tags for the selected text files, and lists files by tag. Tags are stored separately; the files aren't changed.",
+  "file": "init.lua",
+  "version": "1.0",
+  "author": "local",
+  "std_libs_required": ["base", "table", "string"],
+  "commands": [
+    { "key": "Alt+Shift+T", "name": "ai_tag", "description": "Suggest tags for the selected files" },
+    { "key": "Alt+Shift+B", "name": "browse_tags", "description": "Browse files by tag" }
+  ]
+}

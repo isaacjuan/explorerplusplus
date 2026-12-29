@@ -28,6 +28,7 @@
 #define IDD_SEARCH                      224
 #define IDD_OPTIONS_WINDOW              227
 #define IDD_CUSTOMIZE_COLORS            228
+#define IDD_OPTIONS_AI                  666
 #define IDS_SPLITFILEDIALOG_SPLITTING   246
 #define IDS_SPLITFILEDIALOG_FINISHED    247
 #define IDS_SPLITFILEDIALOG_CANCELLED   248
@@ -1005,6 +1006,7 @@
 #define IDM_EDIT_WILDCARDSELECTION      40195
 #define IDM_BOOKMARKS_MANAGE_BOOKMARKS  40197
 #define IDM_VIEW_DISPLAYWINDOW          40199
+#define IDM_VIEW_TERMINAL               40564
 #define IDM_VIEW_CHANGEDISPLAYCOLOURS   40202
 #define IDM_EDIT_WILDCARDDESELECT       40204
 #define IDM_GO_RECYCLE_BIN              40206
@@ -1051,13 +1053,36 @@
 #define IDM_VIEW_TILES                  40562
 #define IDM_CYCLE_VIEW                  40563
 
+#define IDS_OPTIONS_AI_TITLE            667
+#define IDS_OPTIONS_AI_ENDPOINT_LABEL   668
+#define IDS_OPTIONS_AI_MODEL_LABEL      669
+#define IDS_OPTIONS_AI_APIKEY_LABEL     670
+#define IDS_OPTIONS_AI_NOTE             671
+#define IDS_ADVANCED_OPTION_ENABLE_PLUGINS_NAME 672
+#define IDS_ADVANCED_OPTION_ENABLE_PLUGINS_DESCRIPTION 673
+#define IDS_OPTIONS_AI_PRESET_LABEL      675
+#define IDS_OPTIONS_AI_PRESET_CUSTOM     676
+#define IDS_OPTIONS_AI_PRESET_DEEPSEEK   677
+#define IDS_OPTIONS_AI_PRESET_OLLAMA     678
+#define IDS_VIEW_TERMINAL               679
+#define IDS_VIEW_TERMINAL_HELP_TEXT     680
+#define IDC_STATIC_AI_ENDPOINT          1376
+#define IDC_EDIT_AI_ENDPOINT            1377
+#define IDC_STATIC_AI_MODEL             1378
+#define IDC_EDIT_AI_MODEL               1379
+#define IDC_STATIC_AI_APIKEY            1380
+#define IDC_EDIT_AI_APIKEY              1381
+#define IDC_STATIC_AI_NOTE              1382
+#define IDC_STATIC_AI_PRESET            1383
+#define IDC_COMBO_AI_PRESET             1384
+
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        665
-#define _APS_NEXT_COMMAND_VALUE         40564
-#define _APS_NEXT_CONTROL_VALUE         1376
+#define _APS_NEXT_RESOURCE_VALUE        681
+#define _APS_NEXT_COMMAND_VALUE         40565
+#define _APS_NEXT_CONTROL_VALUE         1385
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

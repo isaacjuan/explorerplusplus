@@ -85,6 +85,9 @@
     <ClCompile Include="StringHelper.cpp">
       <Filter>Miscellaneous</Filter>
     </ClCompile>
+    <ClCompile Include="HttpClient.cpp">
+      <Filter>Miscellaneous</Filter>
+    </ClCompile>
     <ClCompile Include="DpiCompatibility.cpp">
       <Filter>Miscellaneous</Filter>
     </ClCompile>
@@ -298,6 +301,9 @@
       <Filter>Miscellaneous</Filter>
     </ClInclude>
     <ClInclude Include="StringHelper.h">
+      <Filter>Miscellaneous</Filter>
+    </ClInclude>
+    <ClInclude Include="HttpClient.h">
       <Filter>Miscellaneous</Filter>
     </ClInclude>
     <ClInclude Include="..\targetver.h">

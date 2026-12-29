@@ -1,0 +1,11 @@
+{
+  "name": "AI: suggest file names",
+  "description": "Suggests descriptive names for the selected files, based on their content. Files are only renamed after you confirm the list.",
+  "file": "init.lua",
+  "version": "1.0",
+  "author": "local",
+  "std_libs_required": ["base", "table", "string", "math"],
+  "commands": [
+    { "key": "Alt+Shift+N", "name": "ai_rename", "description": "Suggest names for the selected files" }
+  ]
+}

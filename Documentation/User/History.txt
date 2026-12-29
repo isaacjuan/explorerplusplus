@@ -73,6 +73,12 @@ New features:
   clicked.
 - The up toolbar button now has a dropdown menu that displays a
   list of parent items.
+- The display window is now on the right by default.
+- A terminal panel is now available at View > Terminal (Shift+F4).
+  It can run PowerShell, PowerShell as an administrator or the
+  Command Prompt. The terminal follows the current folder, and
+  changing the directory in the terminal opens that folder.
+  Requires Windows 10 (version 1809) or later.
 - When a bookmark folder is clicked on the bookmarks toolbar, a
   dropdown menu will be shown. It's now possible to drag items
   from that menu to another location. It's also possible to

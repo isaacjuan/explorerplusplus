@@ -59,6 +59,7 @@ public:
 
 	std::vector<Tab> GetAll();
 	std::optional<Tab> Get(int tabId);
+	std::optional<Tab> GetActive();
 	int Create(sol::table createProperties);
 	void Update(int tabId, sol::table properties);
 	void Refresh(int tabId);

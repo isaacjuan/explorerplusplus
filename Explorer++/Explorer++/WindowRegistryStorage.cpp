@@ -121,6 +121,7 @@ const wchar_t SETTING_SELECTED_TAB[] = L"SelectedTab";
 const wchar_t SETTING_TREEVIEW_WIDTH[] = L"TreeViewWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_WIDTH[] = L"DisplayWindowWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_HEIGHT[] = L"DisplayWindowHeight";
+const wchar_t SETTING_TERMINAL_HEIGHT[] = L"TerminalHeight";
 const wchar_t SETTING_MAIN_TOOLBAR_BUTTONS[] = L"MainToolbarButtons";
 
 const wchar_t TABS_SUB_KEY_PATH[] = L"Tabs";
@@ -225,6 +226,10 @@ std::optional<WindowStorageData> LoadWindow(HKEY applicationKey, HKEY windowKey,
 			V1::SETTING_DISPLAY_WINDOW_HEIGHT, displayWindowHeight);
 	}
 
+	int terminalHeight = LayoutDefaults::DEFAULT_TERMINAL_HEIGHT;
+	RegistrySettings::Read32BitValueFromRegistry(windowKey, SETTING_TERMINAL_HEIGHT,
+		terminalHeight);
+
 	std::vector<RebarBandStorageData> mainRebarInfo;
 
 	if (wil::unique_hkey mainRebarKey; SUCCEEDED(wil::reg::open_unique_key_nothrow(windowKey,
@@ -254,7 +259,8 @@ std::optional<WindowStorageData> LoadWindow(HKEY applicationKey, HKEY windowKey,
 		.mainToolbarLayout = mainToolbarLayout,
 		.treeViewWidth = treeViewWidth,
 		.displayWindowWidth = displayWindowWidth,
-		.displayWindowHeight = displayWindowHeight };
+		.displayWindowHeight = displayWindowHeight,
+		.terminalHeight = terminalHeight };
 }
 
 std::vector<WindowStorageData> Load(HKEY applicationKey, HKEY windowsKey)
@@ -299,6 +305,7 @@ void SaveWindow(HKEY windowKey, const WindowStorageData &window)
 	RegistrySettings::SaveDword(windowKey, SETTING_DISPLAY_WINDOW_WIDTH, window.displayWindowWidth);
 	RegistrySettings::SaveDword(windowKey, SETTING_DISPLAY_WINDOW_HEIGHT,
 		window.displayWindowHeight);
+	RegistrySettings::SaveDword(windowKey, SETTING_TERMINAL_HEIGHT, window.terminalHeight);
 
 	wil::unique_hkey tabsKey;
 	HRESULT hr = wil::reg::create_unique_key_nothrow(windowKey, TABS_SUB_KEY_PATH, tabsKey,

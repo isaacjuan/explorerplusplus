@@ -37,6 +37,7 @@
 #include "TabEvents.h"
 #include "TabRestorer.h"
 #include "TabStorage.h"
+#include "Terminal/TerminalPanel.h"
 #include "WindowStorage.h"
 #include <fmt/xchar.h>
 #include <ranges>
@@ -55,7 +56,7 @@ BrowserImpl::BrowserImpl(const WindowStorageData &storageData,
 	m_resourceLoader(appServices->GetResourceLoader()),
 	m_view(this, storageData.bounds,
 		{ storageData.treeViewWidth, storageData.displayWindowWidth,
-			storageData.displayWindowHeight },
+			storageData.displayWindowHeight, storageData.terminalHeight },
 		appServices),
 	m_commandController(this, appServices),
 	m_applicationExecutor(this),
@@ -87,6 +88,9 @@ void BrowserImpl::Initialize(const WindowStorageData &storageData,
 
 	m_displayWindow =
 		std::make_unique<DisplayWindow>(m_view.GetDisplayWindowView(), this, m_appServices);
+
+	m_terminalPanel =
+		std::make_unique<TerminalPanel>(m_view.GetTerminalPanelView(), this, m_appServices);
 
 	m_statusBar = std::make_unique<StatusBar>(m_view.GetStatusBarView(), this, m_config,
 		m_tabEvents, m_shellBrowserEvents, m_navigationEvents, m_resourceLoader);
@@ -487,7 +491,8 @@ WindowStorageData BrowserImpl::GetStorageData() const
 		.mainToolbarLayout = m_mainToolbar->GetLayoutForStorage(),
 		.treeViewWidth = panelSizes.treeViewWidth,
 		.displayWindowWidth = panelSizes.displayWindowWidth,
-		.displayWindowHeight = panelSizes.displayWindowHeight };
+		.displayWindowHeight = panelSizes.displayWindowHeight,
+		.terminalHeight = panelSizes.terminalHeight };
 }
 
 void BrowserImpl::TryClose()
@@ -635,6 +640,15 @@ void BrowserImpl::NotifyTopLevelMenuClosed()
 {
 	m_numTopLevelMenusActive--;
 	CHECK_GE(m_numTopLevelMenusActive, 0);
+
+	if (GetLifecycleState() != LifecycleState::Main)
+	{
+		// The browser is in the process of shutting down. The window (and therefore the menu loop)
+		// may be being destroyed as part of that, in which case the tab bar may no longer have a
+		// selected tab. There's no need to update the status bar in that case, since it's about to
+		// be destroyed as well.
+		return;
+	}
 
 	if (m_numTopLevelMenusActive == 0)
 	{

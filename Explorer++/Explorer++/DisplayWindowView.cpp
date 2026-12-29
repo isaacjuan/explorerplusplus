@@ -23,6 +23,7 @@
 #include "Config.h"
 #include "DisplayWindowViewDelegate.h"
 #include "PopupMenuView.h"
+#include "ThemeManager.h"
 #include "../Helper/WindowHelper.h"
 #include "../Helper/WindowSubclass.h"
 
@@ -47,9 +48,14 @@ can float. */
 at the top and bottom of the thumbnail. */
 #define THUMB_HEIGHT_DELTA 20
 
-DisplayWindowView::DisplayWindowView(HWND parent, const Config *config) :
+/* The width of the edge that can be dragged to resize the window. */
+#define RESIZE_EDGE_SIZE 5
+
+DisplayWindowView::DisplayWindowView(HWND parent, const Config *config, const Runtime *runtime,
+	const ThemeManager *themeManager) :
 	ViewBase(CreateDisplayWindow(parent), nullptr),
 	m_config(config),
+	m_themeManager(themeManager),
 	m_font(CreateFontIndirect(&m_config->displayWindowFont.get()))
 {
 	m_LineSpacing = 20;
@@ -75,7 +81,22 @@ DisplayWindowView::DisplayWindowView(HWND parent, const Config *config) :
 	m_connections.push_back(m_config->displayWindowTextColor.addObserver(
 		std::bind(&DisplayWindowView::InvalidateWindow, this)));
 	m_connections.push_back(m_config->displayWindowVertical.addObserver(
-		std::bind(&DisplayWindowView::InvalidateWindow, this)));
+		std::bind(&DisplayWindowView::UpdateDetailsPanel, this)));
+
+	if (runtime && themeManager)
+	{
+		m_detailsPanel = std::make_unique<DetailsPanelView>(GetHWND(), runtime, themeManager);
+		m_detailsPanel->SetFont(m_config->displayWindowFont.get());
+		m_detailsPanel->SetPreviewClickedCallback(
+			[this](const std::wstring &path)
+			{
+				if (m_delegate)
+				{
+					m_delegate->OnThumbnailImageClicked(path);
+				}
+			});
+		UpdateDetailsPanel();
+	}
 
 	FAIL_FAST_IF_FAILED(GetDefaultFolderIconIndex(m_defaultFolderIconIndex));
 
@@ -100,7 +121,8 @@ HWND DisplayWindowView::CreateDisplayWindow(HWND parent)
 		classRegistered = true;
 	}
 
-	HWND displayWindow = CreateWindow(CLASS_NAME, L"", WS_VISIBLE | WS_CHILD | WS_CLIPSIBLINGS, 0,
+	HWND displayWindow = CreateWindow(CLASS_NAME, L"",
+		WS_VISIBLE | WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0,
 		0, 0, 0, parent, nullptr, GetModuleHandle(nullptr), nullptr);
 	CHECK(displayWindow);
 
@@ -139,6 +161,11 @@ void DisplayWindowView::BufferText(const std::wstring &text)
 {
 	m_lines.push_back(text);
 
+	if (m_detailsPanel)
+	{
+		m_detailsPanel->SetDetails(m_lines);
+	}
+
 	InvalidateWindow();
 }
 
@@ -146,11 +173,23 @@ void DisplayWindowView::ClearBuffer()
 {
 	m_lines.clear();
 
+	if (m_detailsPanel)
+	{
+		m_detailsPanel->SetDetails(m_lines);
+	}
+
 	InvalidateWindow();
 }
 
 void DisplayWindowView::SetThumbnail(const std::wstring &filePath)
 {
+	if (IsDetailsPanelVisible())
+	{
+		m_bShowThumbnail = false;
+		m_detailsPanel->SetPreviewFile(filePath);
+		return;
+	}
+
 	m_bShowThumbnail = true;
 
 	CancelThumbnailExtraction();
@@ -173,6 +212,11 @@ void DisplayWindowView::ClearThumbnail()
 {
 	m_bShowThumbnail = false;
 
+	if (m_detailsPanel)
+	{
+		m_detailsPanel->SetPreviewFile(L"");
+	}
+
 	InvalidateWindow();
 }
 
@@ -180,6 +224,10 @@ LRESULT DisplayWindowView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 {
 	switch (msg)
 	{
+	case WM_SIZE:
+		UpdateDetailsPanel();
+		break;
+
 	case WM_LBUTTONUP:
 		m_bSizing = FALSE;
 		ReleaseCapture();
@@ -211,7 +259,18 @@ LRESULT DisplayWindowView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
 		hdc = BeginPaint(hwnd, &ps);
 
-		Draw(hdc, &rc, &updateRect);
+		if (IsDetailsPanelVisible())
+		{
+			// Only the edge is visible.
+			const auto *colors = m_themeManager->GetCurrentColorProvider();
+			FillRect(hdc, &rc, colors->GetBackgroundBrush());
+			rc.right = rc.left + 1;
+			FillRect(hdc, &rc, colors->GetBorderBrush());
+		}
+		else
+		{
+			Draw(hdc, &rc, &updateRect);
+		}
 
 		EndPaint(hwnd, &ps);
 	}
@@ -219,6 +278,37 @@ LRESULT DisplayWindowView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 	}
 
 	return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+bool DisplayWindowView::ShowMessage(const std::wstring &title, const std::wstring &text)
+{
+	if (!m_config->showDisplayWindow.get() || !IsDetailsPanelVisible())
+	{
+		return false;
+	}
+
+	m_detailsPanel->ShowMessage(title, text);
+	return true;
+}
+
+bool DisplayWindowView::IsDetailsPanelVisible() const
+{
+	return m_detailsPanel && m_config->displayWindowVertical.get();
+}
+
+void DisplayWindowView::UpdateDetailsPanel()
+{
+	if (m_detailsPanel)
+	{
+		RECT rect;
+		GetClientRect(GetHWND(), &rect);
+		SetWindowPos(m_detailsPanel->GetHWND(), nullptr, RESIZE_EDGE_SIZE, 0,
+			std::max(0, GetRectWidth(&rect) - RESIZE_EDGE_SIZE), GetRectHeight(&rect),
+			SWP_NOZORDER | SWP_NOACTIVATE
+				| (IsDetailsPanelVisible() ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+	}
+
+	InvalidateWindow();
 }
 
 void DisplayWindowView::InvalidateWindow()
@@ -229,6 +319,12 @@ void DisplayWindowView::InvalidateWindow()
 void DisplayWindowView::OnFontConfigChanged()
 {
 	m_font.reset(CreateFontIndirect(&m_config->displayWindowFont.get()));
+
+	if (m_detailsPanel)
+	{
+		m_detailsPanel->SetFont(m_config->displayWindowFont.get());
+	}
+
 	InvalidateWindow();
 }
 
@@ -643,7 +739,7 @@ void DisplayWindowView::OnShowContextMenu(const POINT &ptScreen)
 	RECT rc = { MAIN_ICON_LEFT, MAIN_ICON_TOP, MAIN_ICON_LEFT + m_folderIconWidth,
 		MAIN_ICON_TOP + m_folderIconHeight };
 
-	if (PtInRect(&rc, ptClient))
+	if (!IsDetailsPanelVisible() && PtInRect(&rc, ptClient))
 	{
 		m_delegate->OnShowIconContextMenu(ptScreen);
 	}

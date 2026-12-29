@@ -1,0 +1,14 @@
+{
+  "name": "AI: semantic search",
+  "description": "Finds files by meaning instead of by name. Index a folder once, then search it, find files similar to the selected one, or ask questions about its contents.",
+  "file": "init.lua",
+  "version": "1.0",
+  "author": "local",
+  "std_libs_required": ["base", "table", "string", "math", "utf8"],
+  "commands": [
+    { "key": "Alt+Shift+I", "name": "ai_index", "description": "Index the current folder" },
+    { "key": "Alt+Shift+S", "name": "ai_search", "description": "Search by meaning" },
+    { "key": "Alt+Shift+M", "name": "ai_similar", "description": "Find files similar to the selected file" },
+    { "key": "Alt+Shift+Q", "name": "ai_ask_folder", "description": "Ask a question about the current folder" }
+  ]
+}

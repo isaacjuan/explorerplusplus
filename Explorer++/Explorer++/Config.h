@@ -13,6 +13,7 @@
 #include "ShellBrowser/FolderSettings.h"
 #include "Theme.h"
 #include "ValueWrapper.h"
+#include "Terminal/TerminalShell.h"
 #include "../Helper/SetDefaultFileManager.h"
 #include "../Helper/ShellHelper.h"
 #include <optional>
@@ -45,6 +46,8 @@ struct Config
 	bool dualPane = false;
 	ValueWrapper<bool> showStatusBar = true;
 	ValueWrapper<bool> showDisplayWindow = true;
+	ValueWrapper<bool> showTerminal = true;
+	TerminalShell terminalShell = TerminalShell::PowerShell;
 	bool alwaysOpenNewTab = false;
 	bool openNewTabNextToCurrent = false;
 	bool treeViewDelayEnabled = false;
@@ -59,7 +62,7 @@ struct Config
 	ValueWrapper<bool> checkBoxSelection = false;
 	bool confirmCloseTabs = false;
 	ValueWrapper<bool> synchronizeTreeview = true;
-	ValueWrapper<bool> displayWindowVertical = false;
+	ValueWrapper<bool> displayWindowVertical = true;
 	bool goUpOnDoubleClick = true;
 
 	// Indicates whether container files (e.g. .7z, .cab, .rar, .zip) will be opened in Explorer++,
@@ -71,6 +74,16 @@ struct Config
 
 	bool showInfoTips = true;
 	InfoTipType infoTipType = InfoTipType::System;
+
+	// Lua plugins
+	bool enablePlugins = true;
+
+	// AI support (used by Lua plugins through the ai.* API). Endpoint is an OpenAI-compatible base
+	// URL, e.g. http://127.0.0.1:8080/v1. The key is stored in plain text in the config store and is
+	// sent as "Authorization: Bearer <key>" when non-empty.
+	std::wstring aiEndpoint;
+	std::wstring aiModel;
+	std::wstring aiApiKey;
 
 	ValueWrapper<std::optional<CustomFont>> mainFont;
 

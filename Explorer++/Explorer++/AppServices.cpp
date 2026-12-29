@@ -20,6 +20,21 @@ void AppServices::SetAcceleratorManager(AcceleratorManager *acceleratorManager)
 	Set(acceleratorManager);
 }
 
+AiClient *AppServices::GetAiClient()
+{
+	return Get<AiClient>();
+}
+
+const AiClient *AppServices::GetAiClient() const
+{
+	return Get<AiClient>();
+}
+
+void AppServices::SetAiClient(AiClient *aiClient)
+{
+	Set(aiClient);
+}
+
 AppController *AppServices::GetAppController()
 {
 	return Get<AppController>();

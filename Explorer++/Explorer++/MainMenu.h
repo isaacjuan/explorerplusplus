@@ -53,7 +53,7 @@ private:
 		ShellIconLoader *shellIconLoader);
 	void BuildBookmarksMenu(Browser *browser, AppServices *appServices);
 	void BuildToolsMenu(Browser *browser, const FeatureList *featureList,
-		Plugins::PluginMenuItemsRegistry *pluginMenuItemsRegistry);
+		Plugins::PluginMenuItemsRegistry *pluginMenuItemsRegistry, const Config *config);
 	void BuildWindowMenu();
 	void BuildHelpMenu();
 

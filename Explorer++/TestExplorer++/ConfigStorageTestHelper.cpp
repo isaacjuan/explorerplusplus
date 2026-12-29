@@ -24,6 +24,12 @@ Config BuildReference()
 	config.globalFolderSettings.oneClickActivateHoverTime = 40;
 	config.defaultFolderSettings.viewMode = ViewMode::Details;
 	config.defaultFolderSettings.showInGroups = true;
+	config.enablePlugins = false;
+	config.showTerminal = false;
+	config.terminalShell = TerminalShell::CommandPrompt;
+	config.aiEndpoint = L"http://127.0.0.1:8080/v1";
+	config.aiModel = L"test-model";
+	config.aiApiKey = L"test-key";
 	return config;
 }
 

@@ -5,8 +5,12 @@
 #include "stdafx.h"
 #include "Plugins/ApiBinding.h"
 #include "AppServices.h"
+#include "Plugins/AiApi.h"
 #include "Plugins/CommandApi/Events/CommandInvoked.h"
+#include "Plugins/FilesApi.h"
 #include "Plugins/MenuApi.h"
+#include "Plugins/SelectionApi.h"
+#include "Plugins/UiApi.h"
 #include "Plugins/TabsApi/Events/TabCreated.h"
 #include "Plugins/TabsApi/Events/TabMoved.h"
 #include "Plugins/TabsApi/Events/TabRemoved.h"
@@ -23,6 +27,10 @@ void BindTabsAPI(sol::state &state, TabEvents *tabEvents, BrowserList *browserLi
 void BindMenuApi(sol::state &state, Plugins::PluginMenuItemsRegistry *pluginMenuItemsRegistry);
 void BindCommandApi(int pluginId, sol::state &state,
 	Plugins::PluginCommandManager *pluginCommandManager);
+void BindSelectionApi(sol::state &state, BrowserList *browserList);
+void BindFilesApi(sol::state &state, const Runtime *runtime);
+void BindAiApi(sol::state &state, AiClient *aiClient);
+void BindUiApi(sol::state &state, BrowserList *browserList);
 template <typename T>
 void BindObserverMethods(sol::state &state, sol::table &parentTable,
 	const std::string &observerTableName, const std::shared_ptr<T> &object);
@@ -37,6 +45,10 @@ void Plugins::BindAllApiMethods(int pluginId, sol::state &state, AppServices *ap
 		appServices->GetTabList(), appServices->GetConfig());
 	BindMenuApi(state, appServices->GetPluginMenuItemsRegistry());
 	BindCommandApi(pluginId, state, appServices->GetPluginCommandManager());
+	BindSelectionApi(state, appServices->GetBrowserList());
+	BindFilesApi(state, appServices->GetRuntime());
+	BindAiApi(state, appServices->GetAiClient());
+	BindUiApi(state, appServices->GetBrowserList());
 }
 
 void BindTabsAPI(sol::state &state, TabEvents *tabEvents, BrowserList *browserList,
@@ -50,6 +62,7 @@ void BindTabsAPI(sol::state &state, TabEvents *tabEvents, BrowserList *browserLi
 
 	tabsMetaTable.set_function("getAll", &Plugins::TabsApi::GetAll, tabsApi);
 	tabsMetaTable.set_function("get", &Plugins::TabsApi::Get, tabsApi);
+	tabsMetaTable.set_function("getActive", &Plugins::TabsApi::GetActive, tabsApi);
 	tabsMetaTable.set_function("create", &Plugins::TabsApi::Create, tabsApi);
 	tabsMetaTable.set_function("update", &Plugins::TabsApi::Update, tabsApi);
 	tabsMetaTable.set_function("refresh", &Plugins::TabsApi::Refresh, tabsApi);
@@ -111,6 +124,79 @@ void BindCommandApi(int pluginId, sol::state &state,
 	std::shared_ptr<Plugins::CommandInvoked> commandInvoked =
 		std::make_shared<Plugins::CommandInvoked>(pluginCommandManager, pluginId);
 	BindObserverMethods(state, commandsMetaTable, "onCommand", commandInvoked);
+}
+
+void BindSelectionApi(sol::state &state, BrowserList *browserList)
+{
+	std::shared_ptr<Plugins::SelectionApi> selectionApi =
+		std::make_shared<Plugins::SelectionApi>(browserList);
+
+	sol::table selectionTable = state.create_named_table("selection");
+	sol::table metaTable = MarkTableReadOnly(state, selectionTable);
+
+	// Returning the vector itself would result in items that refer to its elements. Those items would
+	// become invalid once the vector is garbage collected, even if the plugin is still using them.
+	metaTable.set_function("getAll",
+		[selectionApi] { return sol::as_table(selectionApi->GetAll()); });
+
+	// clang-format off
+	metaTable.new_usertype<Plugins::SelectionApi::Item>("SelectionItem",
+		"name", &Plugins::SelectionApi::Item::name,
+		"path", &Plugins::SelectionApi::Item::path,
+		"extension", &Plugins::SelectionApi::Item::extension,
+		"isFolder", &Plugins::SelectionApi::Item::isFolder,
+		"size", &Plugins::SelectionApi::Item::size,
+		"__tostring", &Plugins::SelectionApi::Item::ToString);
+	// clang-format on
+}
+
+void BindFilesApi(sol::state &state, const Runtime *runtime)
+{
+	std::shared_ptr<Plugins::FilesApi> filesApi =
+		std::make_shared<Plugins::FilesApi>(runtime);
+
+	sol::table filesTable = state.create_named_table("files");
+	sol::table metaTable = MarkTableReadOnly(state, filesTable);
+
+	metaTable.set_function("readText", &Plugins::FilesApi::LuaReadText, filesApi);
+	metaTable.set_function("writeText", &Plugins::FilesApi::LuaWriteText, filesApi);
+	metaTable.set_function("rename", &Plugins::FilesApi::LuaRename, filesApi);
+	metaTable.set_function("getDataDirectory", &Plugins::FilesApi::LuaGetDataDirectory, filesApi);
+	metaTable.set_function("scan", &Plugins::FilesApi::Scan, filesApi);
+	metaTable.set_function("hash", &Plugins::FilesApi::Hash, filesApi);
+	metaTable.set_function("extractText", &Plugins::FilesApi::ExtractText, filesApi);
+	metaTable.set_function("move", &Plugins::FilesApi::LuaMove, filesApi);
+	metaTable.set_function("createFolder", &Plugins::FilesApi::LuaCreateFolder, filesApi);
+	metaTable.set_function("recycle", &Plugins::FilesApi::Recycle, filesApi);
+}
+
+void BindAiApi(sol::state &state, AiClient *aiClient)
+{
+	std::shared_ptr<Plugins::AiApi> aiApi = std::make_shared<Plugins::AiApi>(aiClient);
+
+	sol::table aiTable = state.create_named_table("ai");
+	sol::table metaTable = MarkTableReadOnly(state, aiTable);
+
+	metaTable.set_function("chat", &Plugins::AiApi::Chat, aiApi);
+	metaTable.set_function("ask", &Plugins::AiApi::Ask, aiApi);
+	metaTable.set_function("embed", &Plugins::AiApi::Embed, aiApi);
+	metaTable.set_function("getInfo", &Plugins::AiApi::GetInfo, aiApi);
+}
+
+void BindUiApi(sol::state &state, BrowserList *browserList)
+{
+	std::shared_ptr<Plugins::UiApi> uiApi = std::make_shared<Plugins::UiApi>(browserList);
+
+	sol::table uiTable = state.create_named_table("ui");
+	sol::table metaTable = MarkTableReadOnly(state, uiTable);
+
+	metaTable.set_function("messageBox", &Plugins::UiApi::MessageBox, uiApi);
+	metaTable.set_function("showText", &Plugins::UiApi::ShowText, uiApi);
+	metaTable.set_function("showProgress", &Plugins::UiApi::ShowProgress, uiApi);
+	metaTable.set_function("confirm", &Plugins::UiApi::Confirm, uiApi);
+	metaTable.set_function("prompt", &Plugins::UiApi::Prompt, uiApi);
+	metaTable.set_function("select", &Plugins::UiApi::Select, uiApi);
+	metaTable.set_function("selectMany", &Plugins::UiApi::SelectMany, uiApi);
 }
 
 template <typename T>

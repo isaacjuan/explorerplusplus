@@ -107,6 +107,13 @@ std::vector<AdvancedOptionsPage::AdvancedOption> AdvancedOptionsPage::Initialize
 	option.description = {};
 	advancedOptions.push_back(option);
 
+	option.id = AdvancedOptionId::PluginsEnabled;
+	option.name = m_resourceLoader->LoadString(IDS_ADVANCED_OPTION_ENABLE_PLUGINS_NAME);
+	option.type = AdvancedOptionType::Boolean;
+	option.description =
+		m_resourceLoader->LoadString(IDS_ADVANCED_OPTION_ENABLE_PLUGINS_DESCRIPTION);
+	advancedOptions.push_back(option);
+
 	return advancedOptions;
 }
 
@@ -158,6 +165,9 @@ bool AdvancedOptionsPage::GetBooleanConfigValue(AdvancedOptionId id)
 	case AdvancedOptionId::QuickAccessInTreeView:
 		return m_config->showQuickAccessInTreeView.get();
 
+	case AdvancedOptionId::PluginsEnabled:
+		return m_config->enablePlugins;
+
 	default:
 		DCHECK(false);
 		break;
@@ -184,6 +194,10 @@ void AdvancedOptionsPage::SetBooleanConfigValue(AdvancedOptionId id, bool value)
 
 	case AdvancedOptionId::QuickAccessInTreeView:
 		m_config->showQuickAccessInTreeView = value;
+		break;
+
+	case AdvancedOptionId::PluginsEnabled:
+		m_config->enablePlugins = value;
 		break;
 
 	default:

@@ -50,6 +50,11 @@ DisplayWindow::DisplayWindow(DisplayWindowView *view, Browser *browser, AppServi
 			std::bind(&DisplayWindow::UpdateView, this),
 			ShellBrowserEventScope::ForActiveShellBrowser(*m_browser)));
 
+	m_connections.push_back(m_config->displayWindowVertical.addObserver(
+		std::bind(&DisplayWindow::UpdateView, this)));
+	m_connections.push_back(
+		m_config->showDisplayWindow.addObserver(std::bind(&DisplayWindow::UpdateView, this)));
+
 	m_connections.push_back(appServices->GetTabEvents()->AddSelectedObserver(
 		std::bind(&DisplayWindow::UpdateView, this), TabEventScope::ForBrowser(*m_browser)));
 }
@@ -163,6 +168,15 @@ void DisplayWindow::UpdateViewForOneFile(const ShellBrowserImpl *shellBrowser)
 				SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES);
 
 			m_view->BufferText(shfi.szTypeName);
+
+			// There's no space for this when the window is docked to the bottom, and the size is
+			// normally visible in the list of files.
+			if (m_config->displayWindowVertical.get()
+				&& WI_IsFlagClear(wfd.dwFileAttributes, FILE_ATTRIBUTE_DIRECTORY))
+			{
+				ULARGE_INTEGER size = { { wfd.nFileSizeLow, wfd.nFileSizeHigh } };
+				m_view->BufferText(FormatSizeString(size.QuadPart));
+			}
 
 			CreateFileTimeString(&wfd.ftLastWriteTime, szFileDate, std::size(szFileDate),
 				m_config->globalFolderSettings.showFriendlyDates);

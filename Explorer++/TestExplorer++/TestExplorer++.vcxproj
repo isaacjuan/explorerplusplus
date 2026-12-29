@@ -419,6 +419,10 @@
     <ClCompile Include="ResourceHelperTest.cpp" />
     <ClCompile Include="ServiceProviderTest.cpp" />
     <ClCompile Include="ManifestTest.cpp" />
+    <ClCompile Include="AiClientTest.cpp" />
+    <ClCompile Include="FilesApiTest.cpp" />
+    <ClCompile Include="TerminalTest.cpp" />
+    <ClCompile Include="TextExtractorTest.cpp" />
     <ClCompile Include="MovableModelTest.cpp" />
     <ClCompile Include="OneShotTimerTest.cpp" />
     <ClCompile Include="pch.cpp">

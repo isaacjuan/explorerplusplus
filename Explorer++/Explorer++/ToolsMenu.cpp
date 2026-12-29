@@ -7,6 +7,7 @@
 #include "Browser.h"
 #include "BrowserCommandController.h"
 #include "BrowserView.h"
+#include "Config.h"
 #include "FeatureList.h"
 #include "Icon.h"
 #include "MainResource.h"
@@ -19,12 +20,13 @@
 ToolsMenu::ToolsMenu(MenuView *menuView, const AcceleratorManager *acceleratorManager,
 	Browser *browser, const FeatureList *featureList,
 	Plugins::PluginMenuItemsRegistry *pluginMenuItemsRegistry,
-	const ResourceLoader *resourceLoader) :
+	const ResourceLoader *resourceLoader, const Config *config) :
 	MenuBase(menuView, acceleratorManager),
 	m_browser(browser),
 	m_featureList(featureList),
 	m_pluginMenuItemsRegistry(pluginMenuItemsRegistry),
-	m_resourceLoader(resourceLoader)
+	m_resourceLoader(resourceLoader),
+	m_config(config)
 {
 	BuildMenu();
 
@@ -58,7 +60,7 @@ void ToolsMenu::BuildMenu()
 
 	m_rootMenuView->AppendSeparator();
 
-	if (m_featureList->IsEnabled(Feature::Plugins))
+	if (m_config->enablePlugins || m_featureList->IsEnabled(Feature::Plugins))
 	{
 		m_rootMenuView->AppendItem(MenuItemParams(m_resourceLoader->LoadString(IDS_TOOLS_RUNSCRIPT))
 				.SetHelpText(m_resourceLoader->LoadString(IDS_TOOLS_RUNSCRIPT_HELP_TEXT))

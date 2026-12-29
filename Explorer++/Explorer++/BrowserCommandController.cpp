@@ -278,6 +278,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		m_config->showDisplayWindow = !m_config->showDisplayWindow.get();
 		break;
 
+	case IDM_VIEW_TERMINAL:
+		m_config->showTerminal = !m_config->showTerminal.get();
+		break;
+
 	case IDM_VIEW_DECREASE_TEXT_SIZE:
 		OnChangeMainFontSize(FontSizeType::Decrease);
 		break;

@@ -41,6 +41,7 @@ class ShellTreeView;
 class StatusBar;
 class TabBar;
 class TabEvents;
+class TerminalPanel;
 
 namespace Applications
 {
@@ -147,6 +148,7 @@ private:
 
 	std::unique_ptr<BrowserPane> m_browserPane;
 	std::unique_ptr<DisplayWindow> m_displayWindow;
+	std::unique_ptr<TerminalPanel> m_terminalPanel;
 	std::unique_ptr<StatusBar> m_statusBar;
 
 	TaskbarTabManager m_taskbarTabManager;

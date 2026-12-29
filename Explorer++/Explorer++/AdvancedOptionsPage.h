@@ -22,7 +22,8 @@ private:
 		CheckSystemIsPinnedToNameSpaceTree,
 		OpenTabsInForeground,
 		GoUpOnDoubleClick,
-		QuickAccessInTreeView
+		QuickAccessInTreeView,
+		PluginsEnabled
 	};
 
 	enum class AdvancedOptionType
