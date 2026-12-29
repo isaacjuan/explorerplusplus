@@ -326,6 +326,11 @@ AiClient::AiClient(const Config *config, const Runtime *runtime) :
 {
 }
 
+AiClient::~AiClient()
+{
+	m_stopSource.request_stop();
+}
+
 void AiClient::Chat(std::vector<AiMessage> messages, ChatCallback callback)
 {
 	std::wstring endpoint = TrimWhitespace(m_config->aiEndpoint);
@@ -390,11 +395,13 @@ void AiClient::Chat(std::vector<AiMessage> messages, ChatCallback callback)
 		return;
 	}
 
-	ChatAsync(Utf8ToWide(url), apiKey, std::move(body), std::move(callback));
+	ChatAsync(m_runtime, m_stopSource.get_token(), Utf8ToWide(url), apiKey, std::move(body),
+		std::move(callback));
 }
 
-concurrencpp::null_result AiClient::ChatAsync(std::wstring url, std::wstring apiKey,
-	std::string body, ChatCallback callback)
+concurrencpp::null_result AiClient::ChatAsync(const Runtime *runtime,
+	std::stop_token stopToken, std::wstring url, std::wstring apiKey, std::string body,
+	ChatCallback callback)
 {
 	std::vector<std::pair<std::wstring, std::wstring>> headers;
 
@@ -405,9 +412,9 @@ concurrencpp::null_result AiClient::ChatAsync(std::wstring url, std::wstring api
 
 	// The request is blocking, so it's run on a background thread. The callback is invoked back on
 	// the UI thread.
-	co_await ResumeOnComStaThread(m_runtime);
+	co_await ResumeOnComStaThread(runtime);
 
-	HttpResponse response = PostJson(url, body, headers);
+	HttpResponse response = PostJson(url, body, headers, stopToken);
 
 	AiChatResult result;
 
@@ -420,7 +427,12 @@ concurrencpp::null_result AiClient::ChatAsync(std::wstring url, std::wstring api
 		result = ParseChatResponseBody(static_cast<long>(response.statusCode), response.body);
 	}
 
-	co_await ResumeOnUiThread(m_runtime);
+	co_await ResumeOnUiThread(runtime);
+
+	if (stopToken.stop_requested())
+	{
+		co_return;
+	}
 
 	if (callback)
 	{
@@ -468,13 +480,14 @@ void AiClient::Embed(std::vector<std::string> texts, const std::wstring &endpoin
 		return;
 	}
 
-	EmbedAsync(Utf8ToWide(url), apiKey,
+	EmbedAsync(m_runtime, m_stopSource.get_token(), Utf8ToWide(url), apiKey,
 		BuildEmbedRequestBody(WideToUtf8(TrimWhitespace(model)), texts), texts.size(),
 		std::move(callback));
 }
 
-concurrencpp::null_result AiClient::EmbedAsync(std::wstring url, std::wstring apiKey,
-	std::string body, size_t expectedCount, EmbedCallback callback)
+concurrencpp::null_result AiClient::EmbedAsync(const Runtime *runtime,
+	std::stop_token stopToken, std::wstring url, std::wstring apiKey, std::string body,
+	size_t expectedCount, EmbedCallback callback)
 {
 	std::vector<std::pair<std::wstring, std::wstring>> headers;
 
@@ -483,9 +496,9 @@ concurrencpp::null_result AiClient::EmbedAsync(std::wstring url, std::wstring ap
 		headers.emplace_back(L"Authorization", L"Bearer " + apiKey);
 	}
 
-	co_await ResumeOnComStaThread(m_runtime);
+	co_await ResumeOnComStaThread(runtime);
 
-	HttpResponse response = PostJson(url, body, headers);
+	HttpResponse response = PostJson(url, body, headers, stopToken);
 	AiEmbedResult result;
 
 	if (!response.error.empty())
@@ -498,7 +511,12 @@ concurrencpp::null_result AiClient::EmbedAsync(std::wstring url, std::wstring ap
 			expectedCount);
 	}
 
-	co_await ResumeOnUiThread(m_runtime);
+	co_await ResumeOnUiThread(runtime);
+
+	if (stopToken.stop_requested())
+	{
+		co_return;
+	}
 
 	callback(std::move(result));
 }

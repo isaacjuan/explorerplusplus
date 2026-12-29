@@ -6,6 +6,7 @@
 #include "HttpClient.h"
 #include "StringHelper.h"
 #include <winhttp.h>
+#include <atomic>
 #include <format>
 
 #pragma comment(lib, "winhttp.lib")
@@ -30,10 +31,7 @@ public:
 
 	~WinHttpHandle()
 	{
-		if (m_handle)
-		{
-			WinHttpCloseHandle(m_handle);
-		}
+		reset(nullptr);
 	}
 
 	WinHttpHandle(const WinHttpHandle &) = delete;
@@ -49,18 +47,17 @@ public:
 		return m_handle != nullptr;
 	}
 
+	// This can be called from another thread, in which case each handle is still only closed once.
 	void reset(HINTERNET handle)
 	{
-		if (m_handle)
+		if (HINTERNET previousHandle = m_handle.exchange(handle))
 		{
-			WinHttpCloseHandle(m_handle);
+			WinHttpCloseHandle(previousHandle);
 		}
-
-		m_handle = handle;
 	}
 
 private:
-	HINTERNET m_handle = nullptr;
+	std::atomic<HINTERNET> m_handle = nullptr;
 };
 
 std::string FormatError(const wchar_t *operation, DWORD error)
@@ -92,10 +89,8 @@ std::string FormatError(const wchar_t *operation, DWORD error)
 	return WideToUtf8(std::format(L"{} failed (error {}): {}", operation, error, message));
 }
 
-}
-
-HttpResponse PostJson(const std::wstring &url, const std::string &jsonBody,
-	const std::vector<std::pair<std::wstring, std::wstring>> &headers)
+HttpResponse SendJson(const std::wstring &url, const std::string &jsonBody,
+	const std::vector<std::pair<std::wstring, std::wstring>> &headers, std::stop_token stopToken)
 {
 	HttpResponse response;
 
@@ -176,6 +171,10 @@ HttpResponse PostJson(const std::wstring &url, const std::string &jsonBody,
 		return response;
 	}
 
+	// Closing the handle is the documented way to end a request that another thread is waiting for.
+	// The functions below then fail.
+	std::stop_callback cancelRequest(stopToken, [&request] { request.reset(nullptr); });
+
 	std::wstring headerText =
 		L"Content-Type: application/json; charset=utf-8\r\nAccept: application/json\r\n";
 
@@ -247,6 +246,27 @@ HttpResponse PostJson(const std::wstring &url, const std::string &jsonBody,
 
 		response.body.append(buffer, bytesRead);
 	} while (bytesRead > 0);
+
+	return response;
+}
+
+}
+
+HttpResponse PostJson(const std::wstring &url, const std::string &jsonBody,
+	const std::vector<std::pair<std::wstring, std::wstring>> &headers, std::stop_token stopToken)
+{
+	HttpResponse response;
+
+	if (!stopToken.stop_requested())
+	{
+		response = SendJson(url, jsonBody, headers, stopToken);
+	}
+
+	if (stopToken.stop_requested())
+	{
+		response = {};
+		response.error = "The request was cancelled.";
+	}
 
 	return response;
 }

@@ -7,6 +7,7 @@
 #include <concurrencpp/concurrencpp.h>
 #include <functional>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,10 @@ class AiClient
 public:
 	AiClient(const Config *config, const Runtime *runtime);
 
+	// Cancels the requests that are still running. The application would otherwise wait for them when
+	// it's closed. The callbacks of those requests aren't called.
+	~AiClient();
+
 	using ChatCallback = std::function<void(AiChatResult)>;
 
 	// Sends a chat completion request. This function must be called on the UI thread. If the
@@ -89,11 +94,14 @@ public:
 	std::wstring GetModel() const;
 
 private:
-	concurrencpp::null_result ChatAsync(std::wstring url, std::wstring apiKey, std::string body,
-		ChatCallback callback);
-	concurrencpp::null_result EmbedAsync(std::wstring url, std::wstring apiKey, std::string body,
-		size_t expectedCount, EmbedCallback callback);
+	// These are static, since they can still be running when this object is destroyed.
+	static concurrencpp::null_result ChatAsync(const Runtime *runtime, std::stop_token stopToken,
+		std::wstring url, std::wstring apiKey, std::string body, ChatCallback callback);
+	static concurrencpp::null_result EmbedAsync(const Runtime *runtime, std::stop_token stopToken,
+		std::wstring url, std::wstring apiKey, std::string body, size_t expectedCount,
+		EmbedCallback callback);
 
 	const Config *const m_config;
 	const Runtime *const m_runtime;
+	std::stop_source m_stopSource;
 };

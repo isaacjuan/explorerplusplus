@@ -421,6 +421,7 @@
     <ClCompile Include="ManifestTest.cpp" />
     <ClCompile Include="AiClientTest.cpp" />
     <ClCompile Include="FilesApiTest.cpp" />
+    <ClCompile Include="HttpClientTest.cpp" />
     <ClCompile Include="TerminalTest.cpp" />
     <ClCompile Include="TextExtractorTest.cpp" />
     <ClCompile Include="MovableModelTest.cpp" />
