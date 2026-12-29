@@ -1448,6 +1448,7 @@
     <ClCompile Include="Plugins\AiApi.cpp" />
     <ClCompile Include="Plugins\FilesApi.cpp" />
     <ClCompile Include="Git\GitColumn.cpp" />
+    <ClCompile Include="MarkdownRenderer.cpp" />
     <ClCompile Include="Git\GitItemStates.cpp" />
     <ClCompile Include="Git\GitMonitor.cpp" />
     <ClCompile Include="Git\GitPanel.cpp" />
@@ -1900,6 +1901,7 @@
     <ClInclude Include="Plugins\AiApi.h" />
     <ClInclude Include="Plugins\FilesApi.h" />
     <ClInclude Include="Git\GitColumn.h" />
+    <ClInclude Include="MarkdownRenderer.h" />
     <ClInclude Include="Git\GitItemStates.h" />
     <ClInclude Include="Git\GitMonitor.h" />
     <ClInclude Include="Git\GitPanel.h" />

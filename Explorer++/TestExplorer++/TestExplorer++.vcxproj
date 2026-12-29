@@ -425,6 +425,7 @@
     <ClCompile Include="FilesApiTest.cpp" />
     <ClCompile Include="GitRepositoryTest.cpp" />
     <ClCompile Include="HttpClientTest.cpp" />
+    <ClCompile Include="MarkdownRendererTest.cpp" />
     <ClCompile Include="TerminalTest.cpp" />
     <ClCompile Include="TextExtractorTest.cpp" />
     <ClCompile Include="VectorMathTest.cpp" />

@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "DetailsPanelView.h"
+#include "MarkdownRenderer.h"
 #include "Plugins/TextExtractor.h"
 #include "Runtime.h"
 #include "RuntimeHelper.h"
@@ -18,6 +19,20 @@
 #include <algorithm>
 
 #pragma comment(lib, "msimg32.lib")
+
+namespace
+{
+
+constexpr size_t MAX_TEXT_SIZE = 4000;
+constexpr size_t MAX_MARKDOWN_SIZE = 32 * 1024;
+
+bool IsMarkdownFile(const std::wstring &path)
+{
+	const wchar_t *extension = PathFindExtension(path.c_str());
+	return lstrcmpi(extension, L".md") == 0 || lstrcmpi(extension, L".markdown") == 0;
+}
+
+}
 
 DetailsPanelView::DetailsPanelView(HWND parent, const Runtime *runtime,
 	const ThemeManager *themeManager) :
@@ -83,6 +98,12 @@ LRESULT DetailsPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
 	switch (msg)
 	{
 	case WM_SIZE:
+		// The width of a table is fixed.
+		if (m_preview.isMarkdown && LOWORD(lParam) > 0 && LOWORD(lParam) != m_previewTextWidth)
+		{
+			ShowPreviewText();
+		}
+
 		UpdateLayout();
 		break;
 
@@ -185,6 +206,12 @@ void DetailsPanelView::UpdateFonts()
 		SetWindowFont(control, m_font.get(), TRUE);
 	}
 
+	// Changing the font of the control removes the formatting.
+	if (m_preview.isMarkdown)
+	{
+		ShowPreviewText();
+	}
+
 	UpdateLayout();
 }
 
@@ -270,8 +297,46 @@ concurrencpp::null_result DetailsPanelView::LoadPreviewAsync(WeakPtr<DetailsPane
 	}
 
 	weakSelf->m_preview = std::move(preview);
-	weakSelf->SetControlText(weakSelf->m_previewControl, weakSelf->m_preview.text);
+	weakSelf->ShowPreviewText();
 	weakSelf->UpdateLayout();
+}
+
+void DetailsPanelView::ShowPreviewText()
+{
+	// The formatting of the previous text would otherwise be applied to the new text.
+	SETTEXTEX options = { ST_DEFAULT, CP_ACP };
+	SendMessage(m_previewControl, EM_SETTEXTEX, reinterpret_cast<WPARAM>(&options),
+		reinterpret_cast<LPARAM>("{\\rtf1\\pard\\plain}"));
+	SetWindowFont(m_previewControl, m_font.get(), FALSE);
+
+	if (!m_preview.isMarkdown)
+	{
+		SetControlText(m_previewControl, m_preview.text);
+		return;
+	}
+
+	CHARFORMAT2 format = {};
+	format.cbSize = sizeof(format);
+	SendMessage(m_previewControl, EM_GETCHARFORMAT, SCF_DEFAULT, reinterpret_cast<LPARAM>(&format));
+
+	RECT client;
+	GetClientRect(GetHWND(), &client);
+	m_previewTextWidth = GetRectWidth(&client);
+	int width = m_previewTextWidth - Scale(20) - GetSystemMetrics(SM_CXVSCROLL) - Scale(4);
+
+	// A link has to be readable on a light as well as on a dark background.
+	COLORREF textColor = m_themeManager->GetCurrentColorProvider()->GetTextColor();
+	bool isDark = GetGValue(textColor) > 128;
+
+	auto rtf = RenderMarkdownAsRtf(WideToUtf8(m_preview.text),
+		{ .fontName = format.szFaceName,
+			.fontSize = format.yHeight,
+			.textColor = textColor,
+			.linkColor = isDark ? RGB(100, 180, 255) : RGB(0, 95, 184),
+			.width = MulDiv(width, 1440,
+				DpiCompatibility::GetInstance().GetDpiForWindow(GetHWND())) });
+	SendMessage(m_previewControl, EM_SETTEXTEX, reinterpret_cast<WPARAM>(&options),
+		reinterpret_cast<LPARAM>(rtf.c_str()));
 }
 
 DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path, SIZE size)
@@ -297,8 +362,12 @@ DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path
 
 	if (!isOffline)
 	{
+		preview.isMarkdown = IsMarkdownFile(path);
 		preview.text = Utf8ToWide(Plugins::ExtractText(path,
-			{ .maxBytes = 4000, .documents = false, .ocr = false }, {})
+			{ .maxBytes = preview.isMarkdown ? MAX_MARKDOWN_SIZE : MAX_TEXT_SIZE,
+				.documents = false,
+				.ocr = false },
+			{})
 									  .text);
 	}
 
@@ -313,9 +382,27 @@ int DetailsPanelView::GetPreviewTextHeight(int width) const
 
 	POINTL first = {};
 	POINTL last = {};
-	auto length = GetWindowTextLength(m_previewControl);
+
+	// Unlike the length of the window text, this counts a line break as a single character.
+	GETTEXTLENGTHEX options = { GTL_NUMCHARS, 1200 };
+	auto length = SendMessage(m_previewControl, EM_GETTEXTLENGTHEX,
+		reinterpret_cast<WPARAM>(&options), 0);
 	SendMessage(m_previewControl, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&first), 0);
-	SendMessage(m_previewControl, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&last), length);
+
+	// The control has to lay out all of the text up to the position that's requested, which is slow for
+	// a long text. The start is usually enough to know that the maximum height will be reached.
+	constexpr LRESULT START_LENGTH = 3000;
+
+	for (LRESULT position : { (std::min)(length, START_LENGTH), length })
+	{
+		SendMessage(m_previewControl, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&last), position);
+
+		if (last.y - first.y >= GetMaxPreviewHeight())
+		{
+			break;
+		}
+	}
+
 	return last.y - first.y + Scale(24);
 }
 
@@ -392,9 +479,18 @@ void DetailsPanelView::UpdateLayout()
 
 	auto place = [](HWND control, const RECT &rect, bool show)
 	{
+		if (!show)
+		{
+			// The size is kept, as a rich edit control that's resized to nothing and back can keep
+			// showing its text the way it was laid out for the previous size.
+			ShowWindow(control, SW_HIDE);
+			return;
+		}
+
 		SetWindowPos(control, nullptr, rect.left, rect.top, GetRectWidth(&rect),
 			GetRectHeight(&rect),
-			SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+			SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		InvalidateRect(control, nullptr, TRUE);
 	};
 	place(m_previewControl, m_layout.preview, showPreviewText);
 	place(m_messageControl, m_layout.message, showMessage);

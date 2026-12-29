@@ -41,6 +41,7 @@ private:
 	{
 		wil::unique_hbitmap bitmap;
 		std::wstring text;
+		bool isMarkdown = false;
 	};
 
 	struct Layout
@@ -87,6 +88,7 @@ private:
 		const Runtime *runtime, std::wstring path, SIZE size, int previewId);
 	static Preview ReadPreview(const std::wstring &path, SIZE size);
 	void ClearPreview();
+	void ShowPreviewText();
 
 	const Runtime *const m_runtime;
 	const ThemeManager *const m_themeManager;
@@ -100,6 +102,7 @@ private:
 
 	std::wstring m_previewPath;
 	int m_previewId = 0;
+	int m_previewTextWidth = 0;
 	Preview m_preview;
 	HWND m_previewControl;
 

@@ -34,6 +34,7 @@
     },
     "lua",
     "magic-enum",
+    "md4c",
     "nlohmann-json",
     "pegtl",
     "sol2",
