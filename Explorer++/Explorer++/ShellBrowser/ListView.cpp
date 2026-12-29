@@ -46,7 +46,8 @@
 #include <ranges>
 
 const std::vector<ColumnType> COMMON_REAL_FOLDER_COLUMNS = { ColumnType::Name, ColumnType::Type,
-	ColumnType::Size, ColumnType::DateModified, ColumnType::Authors, ColumnType::Title };
+	ColumnType::Size, ColumnType::DateModified, ColumnType::GitStatus, ColumnType::Authors,
+	ColumnType::Title };
 
 const std::vector<ColumnType> COMMON_CONTROL_PANEL_COLUMNS = { ColumnType::Name,
 	ColumnType::VirtualComments };
@@ -631,7 +632,15 @@ void ShellBrowserImpl::OnListViewGetDisplayInfo(LPARAM lParam)
 		auto columnType = GetColumnTypeByIndex(plvItem->iSubItem);
 		CHECK(columnType);
 
-		QueueColumnTask(internalIndex, *columnType);
+		if (*columnType == ColumnType::GitStatus)
+		{
+			StringCchCopy(plvItem->pszText, plvItem->cchTextMax,
+				GetGitItemState(internalIndex).c_str());
+		}
+		else
+		{
+			QueueColumnTask(internalIndex, *columnType);
+		}
 	}
 
 	if ((plvItem->mask & LVIF_IMAGE) == LVIF_IMAGE)

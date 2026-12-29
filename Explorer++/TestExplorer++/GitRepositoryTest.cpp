@@ -3,6 +3,7 @@
 // See LICENSE in the top level directory
 
 #include "pch.h"
+#include "Git/GitItemStates.h"
 #include "Git/GitRepository.h"
 #include "Git/GitStatusText.h"
 #include "ScopedTestDir.h"
@@ -277,4 +278,57 @@ TEST(GitStatusTextTest, State)
 	EXPECT_EQ(StatusText::GetState({ L"a", ChangeType::Modified, true, true }),
 		L"Modified, partly staged");
 	EXPECT_EQ(StatusText::GetState({ L"a", ChangeType::Conflicted, true, true }), L"Conflict");
+}
+
+class GitItemStatesTest : public testing::Test
+{
+protected:
+	GitItemStatesTest()
+	{
+		m_status.root = L"C:\\Repo";
+		m_status.files = { { L"a.txt", ChangeType::Modified, false, true },
+			{ L"new\\", ChangeType::Untracked, false, true },
+			{ L"Src\\b.txt", ChangeType::Added, true, false },
+			{ L"Src\\deep\\c.txt", ChangeType::Deleted, false, true } };
+	}
+
+	RepositoryStatus m_status;
+};
+
+TEST_F(GitItemStatesTest, Root)
+{
+	for (const wchar_t *folder : { L"C:\\Repo", L"c:\\repo\\" })
+	{
+		auto states = GetItemStates(m_status, folder);
+		EXPECT_EQ(states.GetState(L"A.TXT"), L"Modified");
+		EXPECT_EQ(states.GetState(L"new"), L"Untracked");
+		EXPECT_EQ(states.GetState(L"src"), L"Has changes");
+		EXPECT_EQ(states.GetState(L"same.txt"), L"");
+	}
+}
+
+TEST_F(GitItemStatesTest, Subfolder)
+{
+	auto states = GetItemStates(m_status, L"C:\\Repo\\src");
+	EXPECT_EQ(states.GetState(L"b.txt"), L"New, staged");
+	EXPECT_EQ(states.GetState(L"deep"), L"Has changes");
+	EXPECT_EQ(states.GetState(L"a.txt"), L"");
+}
+
+TEST_F(GitItemStatesTest, UntrackedFolder)
+{
+	EXPECT_EQ(GetItemStates(m_status, L"C:\\Repo\\new").GetState(L"any"), L"Untracked");
+	EXPECT_EQ(GetItemStates(m_status, L"C:\\Repo\\new\\sub").GetState(L"any"), L"Untracked");
+}
+
+TEST_F(GitItemStatesTest, OutsideRepository)
+{
+	EXPECT_EQ(GetItemStates(m_status, L"C:\\Repo2"), ItemStates{});
+	EXPECT_EQ(GetItemStates(m_status, L"C:\\"), ItemStates{});
+}
+
+TEST_F(GitItemStatesTest, RepositoryInRootOfDrive)
+{
+	m_status.root = L"D:";
+	EXPECT_EQ(GetItemStates(m_status, L"D:\\").GetState(L"a.txt"), L"Modified");
 }

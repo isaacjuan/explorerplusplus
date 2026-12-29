@@ -24,8 +24,6 @@ public:
 	virtual void OnFileSelected(const Git::ChangedFile &file) = 0;
 	virtual void OnFileActivated(const Git::ChangedFile &file) = 0;
 	virtual void OnListFocused() = 0;
-	virtual void OnRepositoryFilesChanged() = 0;
-	virtual void OnRefreshTimer() = 0;
 };
 
 // The panel at the bottom of the window, to the right of the terminal: a summary, buttons to refresh
@@ -49,18 +47,8 @@ public:
 	// The message is shown if there are no files.
 	void SetFiles(const std::vector<Git::ChangedFile> &files, const std::wstring &message);
 
-	// Results in a call to OnRepositoryFilesChanged. This can be called from any thread, even when the
-	// window has already been closed.
-	static void NotifyRepositoryFilesChanged(HWND panel);
-
-	// Results in a call to OnRefreshTimer, unless this is called again before that.
-	void StartRefreshTimer(UINT delay);
-	void StopRefreshTimer();
-
 private:
 	static constexpr wchar_t CLASS_NAME[] = L"Explorer++GitPanelClass";
-	static constexpr UINT WM_APP_FILES_CHANGED = WM_APP + 1;
-	static constexpr UINT_PTR REFRESH_TIMER_ID = 1;
 	static constexpr int RESIZE_EDGE_SIZE = 5;
 	static constexpr int HEADER_HEIGHT = 32;
 	static constexpr WORD REFRESH_BUTTON_ID = 1;

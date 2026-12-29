@@ -23,6 +23,11 @@ class ShellBrowserView;
 class ShellNavigationController;
 class Tab;
 
+namespace Git
+{
+class ItemStates;
+}
+
 class ShellBrowser
 {
 public:
@@ -79,6 +84,10 @@ public:
 	virtual void SetColumnSet(FolderColumnSetType columnSetType,
 		const std::vector<Column_t> &columns) = 0;
 	virtual const std::vector<Column_t> &GetColumnSet(FolderColumnSetType columnSetType) const = 0;
+
+	// The states are shown in the Git column. They're ignored if a different directory is shown by the
+	// time they're needed.
+	virtual void SetGitItemStates(const std::wstring &directory, const Git::ItemStates &states) = 0;
 
 	virtual bool IsAutoArrangeEnabled() const = 0;
 	virtual void SetAutoArrangeEnabled(bool enabled) = 0;

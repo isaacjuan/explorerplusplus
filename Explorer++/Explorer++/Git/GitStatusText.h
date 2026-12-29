@@ -12,7 +12,7 @@ namespace Git
 struct ChangedFile;
 struct RepositoryStatus;
 
-// The texts shown in the Git panel.
+// The texts shown in the Git panel and column.
 namespace StatusText
 {
 
@@ -21,6 +21,9 @@ std::wstring GetSummary(const RepositoryStatus &status);
 
 // For example, "Modified, staged".
 std::wstring GetState(const ChangedFile &file);
+
+// The state of a folder that has changes somewhere in it.
+std::wstring GetFolderWithChangesState();
 
 // Shown instead of the list if there's nothing to list. Otherwise empty.
 std::wstring GetMessage(const RepositoryStatus &status);

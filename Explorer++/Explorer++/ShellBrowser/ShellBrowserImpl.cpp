@@ -30,6 +30,7 @@
 #include "ServiceProvider.h"
 #include "ShellBrowser/ColumnHelper.h"
 #include "ShellContext.h"
+#include "ShellBrowserEvents.h"
 #include "ShellNavigationController.h"
 #include "SortModes.h"
 #include "SplitFileDialog.h"
@@ -313,6 +314,8 @@ void ShellBrowserImpl::SetViewMode(ViewMode viewMode)
 	case ViewMode::LargeThumbnails:
 		break;
 	}
+
+	m_shellBrowserEvents->NotifyViewModeChanged(this);
 }
 
 /* Explicitly sets the view mode within in the listview.

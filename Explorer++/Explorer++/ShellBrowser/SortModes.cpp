@@ -195,6 +195,9 @@ UINT GetSortModeMenuStringId(SortMode sortMode)
 
 	case SortMode::MediaYear:
 		return IDS_COLUMN_NAME_YEAR;
+
+	case SortMode::GitStatus:
+		return IDS_COLUMN_NAME_GIT_STATUS;
 	}
 
 	LOG(FATAL) << "Invalid SortMode value";
@@ -343,6 +346,7 @@ std::optional<UINT> MaybeGetSortModeMenuHelpStringId(SortMode sortMode)
 	case SortMode::MediaPublisher:
 	case SortMode::MediaWriter:
 	case SortMode::MediaYear:
+	case SortMode::GitStatus:
 		return std::nullopt;
 	}
 

@@ -297,6 +297,13 @@ int ShellBrowserImpl::DetermineItemGroup(int iItemInternal)
 		groupInfo = DetermineItemNetworkStatus(basicItemInfo);
 		break;
 
+	case SortMode::GitStatus:
+		if (auto state = GetGitItemState(iItemInternal); !state.empty())
+		{
+			groupInfo = GroupInfo(state);
+		}
+		break;
+
 	default:
 		assert(false);
 		break;

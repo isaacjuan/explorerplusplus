@@ -37,6 +37,8 @@
 #include "TabEvents.h"
 #include "TabRestorer.h"
 #include "TabStorage.h"
+#include "Git/GitColumn.h"
+#include "Git/GitMonitor.h"
 #include "Git/GitPanel.h"
 #include "Terminal/TerminalPanel.h"
 #include "WindowStorage.h"
@@ -94,7 +96,10 @@ void BrowserImpl::Initialize(const WindowStorageData &storageData,
 	m_terminalPanel =
 		std::make_unique<TerminalPanel>(m_view.GetTerminalPanelView(), this, m_appServices);
 
-	m_gitPanel = std::make_unique<GitPanel>(m_view.GetGitPanelView(), this, m_appServices);
+	m_gitMonitor = std::make_unique<GitMonitor>(this, m_appServices);
+	m_gitColumn = std::make_unique<GitColumn>(this, m_gitMonitor.get());
+	m_gitPanel = std::make_unique<GitPanel>(m_view.GetGitPanelView(), this, m_gitMonitor.get(),
+		m_appServices);
 
 	m_statusBar = std::make_unique<StatusBar>(m_view.GetStatusBarView(), this, m_config,
 		m_tabEvents, m_shellBrowserEvents, m_navigationEvents, m_resourceLoader);

@@ -176,6 +176,10 @@ std::wstring GetColumnText(ColumnType columnType, const BasicItemInfo_t &basicIt
 	case ColumnType::MediaYear:
 		return GetMediaMetadataColumnText(basicItemInfo, MediaMetadataType::Year);
 
+	case ColumnType::GitStatus:
+		// This is known in advance (see ShellBrowserImpl::SetGitItemStates).
+		break;
+
 	default:
 		assert(false);
 		break;

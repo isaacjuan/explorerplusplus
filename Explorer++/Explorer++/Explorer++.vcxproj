@@ -1447,6 +1447,9 @@
     <ClCompile Include="Plugins\PluginManager.cpp" />
     <ClCompile Include="Plugins\AiApi.cpp" />
     <ClCompile Include="Plugins\FilesApi.cpp" />
+    <ClCompile Include="Git\GitColumn.cpp" />
+    <ClCompile Include="Git\GitItemStates.cpp" />
+    <ClCompile Include="Git\GitMonitor.cpp" />
     <ClCompile Include="Git\GitPanel.cpp" />
     <ClCompile Include="Git\GitPanelView.cpp" />
     <ClCompile Include="Git\GitRepository.cpp" />
@@ -1896,6 +1899,9 @@
     <ClInclude Include="Plugins\PluginManager.h" />
     <ClInclude Include="Plugins\AiApi.h" />
     <ClInclude Include="Plugins\FilesApi.h" />
+    <ClInclude Include="Git\GitColumn.h" />
+    <ClInclude Include="Git\GitItemStates.h" />
+    <ClInclude Include="Git\GitMonitor.h" />
     <ClInclude Include="Git\GitPanel.h" />
     <ClInclude Include="Git\GitPanelView.h" />
     <ClInclude Include="Git\GitRepository.h" />

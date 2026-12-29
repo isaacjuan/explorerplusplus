@@ -352,6 +352,18 @@ int CALLBACK ShellBrowserImpl::Sort(int InternalIndex1, int InternalIndex2) cons
 				SortByMediaMetadata(basicItemInfo1, basicItemInfo2, MediaMetadataType::Year);
 			break;
 
+		case SortMode::GitStatus:
+		{
+			auto state1 = GetGitItemState(InternalIndex1);
+			auto state2 = GetGitItemState(InternalIndex2);
+
+			// Items without changes are placed last.
+			comparisonResult = state1.empty() != state2.empty()
+				? (state1.empty() ? 1 : -1)
+				: StrCmpIW(state1.c_str(), state2.c_str());
+		}
+		break;
+
 		default:
 			assert(false);
 			break;

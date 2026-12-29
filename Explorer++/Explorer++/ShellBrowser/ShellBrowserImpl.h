@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "Git/GitItemStates.h"
 #include "BrowserCommandTarget.h"
 #include "ClipboardOperations.h"
 #include "Columns.h"
@@ -104,6 +105,8 @@ public:
 	void SetColumnSet(FolderColumnSetType columnSetType,
 		const std::vector<Column_t> &columns) override;
 	const std::vector<Column_t> &GetColumnSet(FolderColumnSetType columnSetType) const override;
+	void SetGitItemStates(const std::wstring &directory, const Git::ItemStates &states) override;
+
 	bool IsAutoArrangeEnabled() const override;
 	void SetAutoArrangeEnabled(bool enabled) override;
 	void ArrangeIcons() override;
@@ -510,6 +513,7 @@ private:
 		const GlobalFolderSettings &globalFolderSettings);
 	void InsertColumn(ColumnType columnType, int columnIndex, int width);
 	void SetActiveColumnSet();
+	std::wstring GetGitItemState(int internalIndex) const;
 	const std::vector<Column_t> &GetCurrentColumnSet() const;
 	void SetCurrentColumnSet(const std::vector<Column_t> &columns);
 	void GetColumnInternal(ColumnType columnType, Column_t *pci) const;
@@ -680,6 +684,10 @@ private:
 	ctpl::thread_pool m_columnThreadPool;
 	std::unordered_map<int, std::future<ColumnResult_t>> m_columnResults;
 	int m_columnResultIDCounter;
+
+	// The states apply to the items in this directory.
+	std::wstring m_gitDirectory;
+	Git::ItemStates m_gitItemStates;
 
 	ctpl::thread_pool m_thumbnailThreadPool;
 	std::unordered_map<int, std::future<std::optional<ThumbnailResult_t>>> m_thumbnailResults;

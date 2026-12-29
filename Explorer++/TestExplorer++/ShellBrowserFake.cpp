@@ -258,6 +258,13 @@ const std::vector<Column_t> &ShellBrowserFake::GetColumnSet(FolderColumnSetType 
 	LOG(FATAL) << "Invalid FolderColumnSetType value";
 }
 
+void ShellBrowserFake::SetGitItemStates(const std::wstring &directory,
+	const Git::ItemStates &states)
+{
+	UNREFERENCED_PARAMETER(directory);
+	UNREFERENCED_PARAMETER(states);
+}
+
 bool ShellBrowserFake::IsAutoArrangeEnabled() const
 {
 	return m_folderSettings.autoArrangeEnabled;

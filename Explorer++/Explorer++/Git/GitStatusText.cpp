@@ -69,6 +69,11 @@ std::wstring GetState(const ChangedFile &file)
 	return state;
 }
 
+std::wstring GetFolderWithChangesState()
+{
+	return L"Has changes";
+}
+
 std::wstring GetMessage(const RepositoryStatus &status)
 {
 	if (!status.error.empty())

@@ -82,7 +82,9 @@ enum class SortMode
 	MediaProducer = 61,
 	MediaPublisher = 62,
 	MediaWriter = 63,
-	MediaYear = 64
+	MediaYear = 64,
+
+	GitStatus = 65
 };
 
 UINT GetSortModeMenuStringId(SortMode sortMode);

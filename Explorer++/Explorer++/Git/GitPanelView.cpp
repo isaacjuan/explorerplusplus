@@ -139,21 +139,6 @@ void GitPanelView::SetFiles(const std::vector<Git::ChangedFile> &files, const st
 	InvalidateRect(m_list, nullptr, TRUE);
 }
 
-void GitPanelView::NotifyRepositoryFilesChanged(HWND panel)
-{
-	PostMessage(panel, WM_APP_FILES_CHANGED, 0, 0);
-}
-
-void GitPanelView::StartRefreshTimer(UINT delay)
-{
-	SetTimer(GetHWND(), REFRESH_TIMER_ID, delay, nullptr);
-}
-
-void GitPanelView::StopRefreshTimer()
-{
-	KillTimer(GetHWND(), REFRESH_TIMER_ID);
-}
-
 LRESULT GitPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	switch (msg)
@@ -198,26 +183,6 @@ LRESULT GitPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 			{
 				return *result;
 			}
-		}
-		break;
-
-	case WM_APP_FILES_CHANGED:
-		if (m_delegate)
-		{
-			m_delegate->OnRepositoryFilesChanged();
-		}
-		return 0;
-
-	case WM_TIMER:
-		if (wParam == REFRESH_TIMER_ID)
-		{
-			StopRefreshTimer();
-
-			if (m_delegate)
-			{
-				m_delegate->OnRefreshTimer();
-			}
-			return 0;
 		}
 		break;
 

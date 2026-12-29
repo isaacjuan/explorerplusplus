@@ -15,6 +15,7 @@
 #include "SortModes.h"
 #include "ViewModes.h"
 #include "../Helper/EnumHelper.h"
+#include "../Helper/ListViewHelper.h"
 #include <magic_enum/magic_enum.hpp>
 #include <cassert>
 #include <list>
@@ -146,6 +147,63 @@ std::optional<ColumnType> ShellBrowserImpl::GetColumnTypeByIndex(int index) cons
 	CHECK(columnType);
 
 	return *columnType;
+}
+
+void ShellBrowserImpl::SetGitItemStates(const std::wstring &directory,
+	const Git::ItemStates &states)
+{
+	if (directory == m_gitDirectory && states == m_gitItemStates)
+	{
+		return;
+	}
+
+	m_gitDirectory = directory;
+	m_gitItemStates = states;
+
+	if (directory != m_directoryState.directory)
+	{
+		// The items will be added later.
+		return;
+	}
+
+	auto columnIndex = m_folderSettings.viewMode == ViewMode::Details
+		? GetColumnIndexByType(ColumnType::GitStatus)
+		: std::nullopt;
+
+	if (columnIndex)
+	{
+		int numItems = ListView_GetItemCount(m_listView);
+
+		for (int i = 0; i < numItems; i++)
+		{
+			auto state = GetGitItemState(GetItemInternalIndex(i));
+
+			if (state != ListViewHelper::GetItemText(m_listView, i, *columnIndex))
+			{
+				ListView_SetItemText(m_listView, i, *columnIndex, state.data());
+			}
+		}
+	}
+
+	if (m_folderSettings.sortMode == SortMode::GitStatus)
+	{
+		SortFolder();
+	}
+
+	if (m_folderSettings.showInGroups && m_folderSettings.groupMode == SortMode::GitStatus)
+	{
+		MoveItemsIntoGroups();
+	}
+}
+
+std::wstring ShellBrowserImpl::GetGitItemState(int internalIndex) const
+{
+	if (m_gitDirectory != m_directoryState.directory)
+	{
+		return {};
+	}
+
+	return m_gitItemStates.GetState(m_itemInfoMap.at(internalIndex).wfd.cFileName);
 }
 
 void ShellBrowserImpl::AddFirstColumn()
@@ -474,6 +532,9 @@ SortMode ShellBrowserImpl::DetermineColumnSortMode(ColumnType columnType)
 
 	case ColumnType::MediaYear:
 		return SortMode::MediaYear;
+
+	case ColumnType::GitStatus:
+		return SortMode::GitStatus;
 
 	default:
 		assert(false);

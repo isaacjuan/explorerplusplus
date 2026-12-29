@@ -90,7 +90,10 @@ enum class ColumnType
 	MediaYear = 63,
 
 	/* Printer columns. */
-	PrinterModel = 64
+	PrinterModel = 64,
+
+	/* The state of a file in its Git repository. */
+	GitStatus = 65
 };
 
 struct Column_t

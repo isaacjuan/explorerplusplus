@@ -8,171 +8,58 @@
 #include "Browser.h"
 #include "BrowserView.h"
 #include "Config.h"
+#include "Git/GitMonitor.h"
 #include "Git/GitStatusText.h"
-#include "ShellBrowser/NavigationEvents.h"
 #include "Runtime.h"
 #include "RuntimeHelper.h"
 #include "ShellBrowser/NavigateParams.h"
 #include "ShellBrowser/ShellBrowser.h"
 #include "ShellBrowser/ShellBrowserView.h"
 #include "ShellBrowser/ShellNavigationController.h"
-#include "TabEvents.h"
 #include "../Helper/ShellHelper.h"
-#include <algorithm>
 #include <filesystem>
 
-using namespace std::chrono_literals;
-
-GitPanel::GitPanel(GitPanelView *view, Browser *browser, AppServices *appServices) :
+GitPanel::GitPanel(GitPanelView *view, Browser *browser, GitMonitor *monitor,
+	AppServices *appServices) :
 	m_view(view),
 	m_browser(browser),
+	m_monitor(monitor),
 	m_config(appServices->GetConfig()),
 	m_runtime(appServices->GetRuntime()),
 	m_commandTarget(browser->GetCommandTargetManager(), this)
 {
 	m_view->SetDelegate(this);
 
-	m_connections.push_back(m_config->showGitPanel.addObserver(
-		std::bind(&GitPanel::OnFolderMayHaveChanged, this)));
+	m_connections.push_back(
+		m_monitor->AddStatusUpdatedObserver(std::bind(&GitPanel::OnStatusUpdated, this)));
 	m_connections.push_back(m_browser->AddLifecycleStateChangedObserver(
-		std::bind(&GitPanel::OnBrowserStateChanged, this)));
-	m_connections.push_back(appServices->GetNavigationEvents()->AddCommittedObserver(
-		std::bind(&GitPanel::OnFolderMayHaveChanged, this),
-		NavigationEventScope::ForActiveShellBrowser(*m_browser)));
-	m_connections.push_back(appServices->GetTabEvents()->AddSelectedObserver(
-		std::bind(&GitPanel::OnFolderMayHaveChanged, this), TabEventScope::ForBrowser(*m_browser)));
+		std::bind(&GitPanel::OnLifecycleStateChanged, this)));
 }
 
 GitPanel::~GitPanel()
 {
-	m_refreshStopSource.request_stop();
 	m_changesStopSource.request_stop();
 	m_view->SetDelegate(nullptr);
 }
 
-void GitPanel::OnBrowserStateChanged()
+void GitPanel::OnLifecycleStateChanged()
 {
-	if (m_browser->GetLifecycleState() == Browser::LifecycleState::Main)
+	if (m_browser->GetLifecycleState() != Browser::LifecycleState::Main)
 	{
-		OnFolderMayHaveChanged();
-	}
-	else
-	{
-		m_refreshStopSource.request_stop();
 		m_changesStopSource.request_stop();
-		m_view->StopRefreshTimer();
-		m_watchers.clear();
 	}
 }
 
-bool GitPanel::IsActive() const
-{
-	return m_config->showGitPanel.get()
-		&& m_browser->GetLifecycleState() == Browser::LifecycleState::Main;
-}
-
-std::wstring GitPanel::GetFolder() const
-{
-	std::wstring path;
-
-	if (FAILED(GetDisplayName(m_browser->GetActiveShellBrowser()->GetDirectory().Raw(),
-			SHGDN_FORPARSING, path))
-		|| path.starts_with(L"::"))
-	{
-		return {};
-	}
-
-	return path;
-}
-
-void GitPanel::OnFolderMayHaveChanged()
+void GitPanel::OnStatusUpdated()
 {
 	if (m_browser->GetLifecycleState() != Browser::LifecycleState::Main)
 	{
 		return;
 	}
 
-	auto folder = IsActive() ? GetFolder() : L"";
+	const auto &status = m_monitor->GetStatus();
 
-	if (folder == m_folder)
-	{
-		return;
-	}
-
-	m_folder = folder;
-	m_refreshStopSource.request_stop();
-	m_refreshing = false;
-
-	if (m_folder.empty())
-	{
-		Clear();
-		return;
-	}
-
-	Refresh();
-}
-
-void GitPanel::Clear()
-{
-	if (m_view->IsAvailable() && IsChild(m_view->GetHWND(), GetFocus())
-		&& m_browser->GetLifecycleState() == Browser::LifecycleState::Main)
-	{
-		m_browser->GetActiveShellBrowser()->GetView()->Focus();
-	}
-
-	m_changesStopSource.request_stop();
-	m_view->StopRefreshTimer();
-	m_status.reset();
-	UpdateWatchers();
-	m_view->SetAvailable(false);
-}
-
-void GitPanel::Refresh()
-{
-	if (m_folder.empty() || !IsActive())
-	{
-		return;
-	}
-
-	if (m_refreshing)
-	{
-		m_refreshAgain = true;
-		return;
-	}
-
-	m_view->StopRefreshTimer();
-	m_refreshing = true;
-	m_refreshAgain = false;
-	m_refreshStopSource = {};
-	RefreshAsync(m_weakPtrFactory.GetWeakPtr(), m_runtime, m_folder, m_slowRootsToCheck,
-		m_refreshStopSource.get_token());
-}
-
-concurrencpp::null_result GitPanel::RefreshAsync(WeakPtr<GitPanel> weakSelf, const Runtime *runtime,
-	std::wstring folder, std::set<std::wstring> slowRootsToCheck, std::stop_token stopToken)
-{
-	co_await ResumeOnComStaThread(runtime);
-
-	auto start = std::chrono::steady_clock::now();
-	auto status = Git::ReadStatus(folder, slowRootsToCheck, stopToken);
-	auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(
-		std::chrono::steady_clock::now() - start);
-
-	co_await ResumeOnUiThread(runtime);
-
-	if (weakSelf && !stopToken.stop_requested())
-	{
-		weakSelf->OnStatusRead(std::move(status), duration);
-	}
-}
-
-void GitPanel::OnStatusRead(std::optional<Git::RepositoryStatus> status,
-	std::chrono::milliseconds duration)
-{
-	m_refreshing = false;
-	m_lastDuration = duration;
-
-	if (!status)
+	if (!status || !m_config->showGitPanel.get())
 	{
 		Clear();
 		return;
@@ -180,95 +67,35 @@ void GitPanel::OnStatusRead(std::optional<Git::RepositoryStatus> status,
 
 	if (status != m_status)
 	{
-		m_status = std::move(status);
+		m_status = status;
 		m_view->SetSummary(Git::StatusText::GetSummary(*m_status));
 		m_view->SetFiles(m_status->files, Git::StatusText::GetMessage(*m_status));
 	}
 
-	UpdateWatchers();
 	m_view->SetAvailable(true);
-
-	if (m_refreshAgain)
-	{
-		m_refreshAgain = false;
-		OnRepositoryFilesChanged();
-	}
 }
 
-void GitPanel::UpdateWatchers()
+void GitPanel::Clear()
 {
-	std::vector<std::wstring> folders;
-
-	// If the files weren't checked, a change wouldn't make a difference.
-	if (m_status && m_status->filesChecked && !Git::IsSlowLocation(m_status->root))
+	if (m_view->IsAvailable() && IsChild(m_view->GetHWND(), GetFocus()))
 	{
-		folders.push_back(m_status->root);
-
-		// The data of a worktree or submodule is somewhere else.
-		if (!m_status->dataFolder.starts_with(m_status->root + L"\\"))
-		{
-			folders.push_back(m_status->dataFolder);
-		}
+		m_browser->GetActiveShellBrowser()->GetView()->Focus();
 	}
 
-	if (folders == m_watchedFolders)
-	{
-		return;
-	}
-
-	m_watchers.clear();
-	m_watchedFolders = folders;
-
-	for (const auto &folder : m_watchedFolders)
-	{
-		auto watcher = wil::make_folder_watcher_nothrow(folder.c_str(), true,
-			wil::FolderChangeEvents::FileName | wil::FolderChangeEvents::DirectoryName
-				| wil::FolderChangeEvents::LastWriteTime,
-			[panel = m_view->GetHWND()] { GitPanelView::NotifyRepositoryFilesChanged(panel); });
-
-		if (watcher)
-		{
-			m_watchers.push_back(std::move(watcher));
-		}
-	}
-}
-
-// Changes usually come in large numbers (e.g. when building a project). The delay limits the time
-// that's spent on reading a large repository again and again.
-void GitPanel::OnRepositoryFilesChanged()
-{
-	if (m_refreshing)
-	{
-		m_refreshAgain = true;
-		return;
-	}
-
-	if (m_refreshAgain)
-	{
-		// The timer is already running.
-		return;
-	}
-
-	m_refreshAgain = true;
-	auto delay = (std::max)(500ms, 4 * m_lastDuration);
-	m_view->StartRefreshTimer(static_cast<UINT>(delay.count()));
-}
-
-void GitPanel::OnRefreshTimer()
-{
-	Refresh();
+	m_changesStopSource.request_stop();
+	m_status.reset();
+	m_view->SetAvailable(false);
 }
 
 void GitPanel::OnRefreshClicked()
 {
 	if (m_status && !m_status->filesChecked && m_status->error.empty())
 	{
-		m_slowRootsToCheck.insert(m_status->root);
 		m_view->SetFiles({}, L"Looking for changes...");
 		m_status.reset();
 	}
 
-	Refresh();
+	m_monitor->RefreshFully();
 }
 
 void GitPanel::OnCloseClicked()

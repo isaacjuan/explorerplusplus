@@ -65,6 +65,8 @@ public:
 	void SetColumnSet(FolderColumnSetType columnSetType,
 		const std::vector<Column_t> &columns) override;
 	const std::vector<Column_t> &GetColumnSet(FolderColumnSetType columnSetType) const override;
+	void SetGitItemStates(const std::wstring &directory, const Git::ItemStates &states) override;
+
 	bool IsAutoArrangeEnabled() const override;
 	void SetAutoArrangeEnabled(bool enabled) override;
 	void ArrangeIcons() override;
