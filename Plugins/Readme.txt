@@ -68,6 +68,12 @@ Global tables made available to every plugin:
                anything is sent to a remote AI. For embed, that's once per plugin and AI until
                Explorer++ is restarted. If the user says no, the callback gets (nil, error).
                getInfo() -> { endpoint, model, isLocal }: where chat requests are sent.
+  vector     - Compares vectors from ai.embed quickly. They are first turned into strings with one byte
+               per number, which are also compact enough to store.
+               encode(numbers) -> string
+               similarities(encoded, list) -> array of numbers: the cosine similarity (-1 to 1) of a
+               vector and each of the encoded vectors in list. It's -1 for a vector of another size.
+               average(list) -> string: the average direction of a list of encoded vectors.
   ui         - Messages are shown in the details panel if that's open: turn on View -> Display Window.
                It's on the right by default. If it's at the bottom, right-click it and choose the
                option to position it on the right.

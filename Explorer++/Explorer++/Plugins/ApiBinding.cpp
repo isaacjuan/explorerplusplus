@@ -11,6 +11,7 @@
 #include "Plugins/MenuApi.h"
 #include "Plugins/SelectionApi.h"
 #include "Plugins/UiApi.h"
+#include "Plugins/VectorApi.h"
 #include "Plugins/TabsApi/Events/TabCreated.h"
 #include "Plugins/TabsApi/Events/TabMoved.h"
 #include "Plugins/TabsApi/Events/TabRemoved.h"
@@ -31,6 +32,7 @@ void BindSelectionApi(sol::state &state, BrowserList *browserList);
 void BindFilesApi(sol::state &state, const Runtime *runtime);
 void BindAiApi(sol::state &state, AiClient *aiClient, BrowserList *browserList);
 void BindUiApi(sol::state &state, BrowserList *browserList);
+void BindVectorApi(sol::state &state);
 template <typename T>
 void BindObserverMethods(sol::state &state, sol::table &parentTable,
 	const std::string &observerTableName, const std::shared_ptr<T> &object);
@@ -49,6 +51,7 @@ void Plugins::BindAllApiMethods(int pluginId, sol::state &state, AppServices *ap
 	BindFilesApi(state, appServices->GetRuntime());
 	BindAiApi(state, appServices->GetAiClient(), appServices->GetBrowserList());
 	BindUiApi(state, appServices->GetBrowserList());
+	BindVectorApi(state);
 }
 
 void BindTabsAPI(sol::state &state, TabEvents *tabEvents, BrowserList *browserList,
@@ -201,6 +204,16 @@ void BindUiApi(sol::state &state, BrowserList *browserList)
 	metaTable.set_function("prompt", &Plugins::UiApi::Prompt, uiApi);
 	metaTable.set_function("select", &Plugins::UiApi::Select, uiApi);
 	metaTable.set_function("selectMany", &Plugins::UiApi::SelectMany, uiApi);
+}
+
+void BindVectorApi(sol::state &state)
+{
+	sol::table vectorTable = state.create_named_table("vector");
+	sol::table metaTable = MarkTableReadOnly(state, vectorTable);
+
+	metaTable.set_function("encode", &Plugins::VectorApi::Encode);
+	metaTable.set_function("similarities", &Plugins::VectorApi::Similarities);
+	metaTable.set_function("average", &Plugins::VectorApi::Average);
 }
 
 template <typename T>

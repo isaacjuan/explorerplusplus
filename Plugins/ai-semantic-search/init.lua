@@ -78,65 +78,6 @@ local SENSITIVE_PATTERNS = {
 }
 
 ---------------------------------------------------------------------------------------------------
--- Vectors
---
--- A vector is stored as a string with one byte per number (128 to 255), so that a large index
--- stays small in memory and can be written to a text file.
----------------------------------------------------------------------------------------------------
-
-local ZERO_BYTE = 192
-
-local function encodeVector(vector)
-  local largest = 0
-  for i = 1, #vector do
-    largest = math.max(largest, math.abs(vector[i]))
-  end
-
-  local scale = largest > 0 and 63 / largest or 0
-  local bytes = {}
-  for i = 1, #vector do
-    bytes[i] = string.char(ZERO_BYTE + math.floor(vector[i] * scale + 0.5))
-  end
-  return table.concat(bytes)
-end
-
-local function decodeVector(encoded)
-  local vector = {}
-  for i = 1, #encoded do
-    vector[i] = encoded:byte(i) - ZERO_BYTE
-  end
-  return vector
-end
-
-local function normalize(vector)
-  local sum = 0
-  for i = 1, #vector do
-    sum = sum + vector[i] * vector[i]
-  end
-
-  local length = math.sqrt(sum)
-  local result = {}
-  for i = 1, #vector do
-    result[i] = length > 0 and vector[i] / length or 0.0
-  end
-  return result
-end
-
--- Cosine similarity between a normalized vector and an encoded one.
-local function similarity(query, encoded)
-  local byte = string.byte
-  local dot, squares = 0.0, 0
-
-  for i = 1, #query do
-    local value = byte(encoded, i) - ZERO_BYTE
-    dot = dot + query[i] * value
-    squares = squares + value * value
-  end
-
-  return squares > 0 and dot / math.sqrt(squares) or 0.0
-end
-
----------------------------------------------------------------------------------------------------
 -- Text
 ---------------------------------------------------------------------------------------------------
 
@@ -481,7 +422,7 @@ local function indexNextBatch(index, pending, position, summary)
       local next = 1
       for _, file in ipairs(batch) do
         for _, chunk in ipairs(file.chunks) do
-          chunk.vector = encodeVector(vectors[next])
+          chunk.vector = vector.encode(vectors[next])
           next = next + 1
         end
         index.files[#index.files + 1] = file
@@ -581,20 +522,27 @@ end
 
 -- Returns the files in a folder ordered by their best matching chunk: { file, chunk, score }.
 local function rank(index, folder, query, excludedPath)
-  local matches = {}
-
+  local files, encoded = {}, {}
   for _, file in ipairs(index.files) do
     if file.path ~= excludedPath and isInside(file.path, folder) then
-      local best, bestScore
+      files[#files + 1] = file
       for _, chunk in ipairs(file.chunks) do
-        -- A model can be replaced by one with the same name, but a different vector size.
-        local score = #chunk.vector == #query and similarity(query, chunk.vector) or -1
-        if not bestScore or score > bestScore then
-          best, bestScore = chunk, score
-        end
+        encoded[#encoded + 1] = chunk.vector
       end
-      matches[#matches + 1] = { file = file, chunk = best, score = bestScore }
     end
+  end
+
+  local scores = vector.similarities(query, encoded)
+  local matches, position = {}, 0
+  for i, file in ipairs(files) do
+    local best, bestScore
+    for _, chunk in ipairs(file.chunks) do
+      position = position + 1
+      if not bestScore or scores[position] > bestScore then
+        best, bestScore = chunk, scores[position]
+      end
+    end
+    matches[i] = { file = file, chunk = best, score = bestScore }
   end
 
   table.sort(matches, function(a, b)
@@ -671,22 +619,20 @@ local function searchCommand()
       show(err)
       return
     end
-    showMatches(rank(index, folder, normalize(vectors[1])), folder, "Results for \"" .. query .. "\".")
+    showMatches(rank(index, folder, vector.encode(vectors[1])), folder, "Results for \"" .. query .. "\".")
   end)
 end
 
 -- Returns a vector for a whole file: the average of its content vectors. The name is only used if
 -- there is no content.
 local function fileVector(file)
-  local sum = {}
+  local encoded = {}
   for i, chunk in ipairs(file.chunks) do
     if i > 1 or #file.chunks == 1 then
-      for j, value in ipairs(normalize(decodeVector(chunk.vector))) do
-        sum[j] = (sum[j] or 0) + value
-      end
+      encoded[#encoded + 1] = chunk.vector
     end
   end
-  return normalize(sum)
+  return vector.average(encoded)
 end
 
 local function similarCommand()
@@ -724,19 +670,6 @@ end
 local NEAR_DUPLICATE_SCORE = 0.95
 local NEAR_DUPLICATE_MAX_FILES = 1500 -- every pair is compared, so time grows with the square
 
--- The first numbers of an embeddinggemma vector are a coarse version of the whole vector. Most pairs
--- are rejected by comparing only those.
-local COARSE_SIZE = 128
-local COARSE_SCORE = 0.85
-
-local function dotProduct(a, b, size)
-  local sum = 0.0
-  for i = 1, size do
-    sum = sum + a[i] * b[i]
-  end
-  return sum
-end
-
 local function nearDuplicatesCommand()
   local index, folder = currentIndex()
   if not index then
@@ -755,20 +688,19 @@ local function nearDuplicatesCommand()
     return
   end
 
-  local vectors, coarse = {}, {}
+  local vectors = {}
   for i, file in ipairs(documents) do
     vectors[i] = fileVector(file)
-    coarse[i] = normalize(table.move(vectors[i], 1, math.min(COARSE_SIZE, #vectors[i]), 1, {}))
   end
 
   local pairsFound = {}
   for i = 1, #documents do
-    for j = i + 1, #documents do
-      if #vectors[i] == #vectors[j] and dotProduct(coarse[i], coarse[j], #coarse[i]) >= COARSE_SCORE then
-        local score = dotProduct(vectors[i], vectors[j], #vectors[i])
-        if score >= NEAR_DUPLICATE_SCORE then
-          pairsFound[#pairsFound + 1] = { first = documents[i], second = documents[j], score = score }
-        end
+    local others = table.move(vectors, i + 1, #vectors, 1, {})
+    for offset, score in ipairs(vector.similarities(vectors[i], others)) do
+      if score >= NEAR_DUPLICATE_SCORE then
+        pairsFound[#pairsFound + 1] = {
+          first = documents[i], second = documents[i + offset], score = score,
+        }
       end
     end
   end
@@ -803,17 +735,19 @@ local ASK_CHUNKS_PER_FILE = 3
 
 -- Passes the best matching pieces of content to callback, with at most a few from the same file.
 local function bestContent(index, folder, query, callback)
-  local matches = {}
+  local matches, encoded = {}, {}
   for _, file in ipairs(index.files) do
     if isInside(file.path, folder) then
       for _, chunk in ipairs(file.chunks) do
         if chunk.last > 0 and #chunk.vector == #query then
-          matches[#matches + 1] = {
-            file = file, chunk = chunk, score = similarity(query, chunk.vector),
-          }
+          matches[#matches + 1] = { file = file, chunk = chunk }
+          encoded[#encoded + 1] = chunk.vector
         end
       end
     end
+  end
+  for i, score in ipairs(vector.similarities(query, encoded)) do
+    matches[i].score = score
   end
   table.sort(matches, function(a, b) return a.score > b.score end)
 
@@ -873,7 +807,7 @@ local function askCommand()
       return
     end
 
-    bestContent(index, folder, normalize(vectors[1]), function(matches)
+    bestContent(index, folder, vector.encode(vectors[1]), function(matches)
       if #matches == 0 then
         show("The index has no text content in this folder.")
         return

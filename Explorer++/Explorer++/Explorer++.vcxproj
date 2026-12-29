@@ -1447,6 +1447,8 @@
     <ClCompile Include="Plugins\AiApi.cpp" />
     <ClCompile Include="Plugins\FilesApi.cpp" />
     <ClCompile Include="Plugins\FileHasher.cpp" />
+    <ClCompile Include="Plugins\VectorApi.cpp" />
+    <ClCompile Include="Plugins\VectorMath.cpp" />
     <ClCompile Include="Plugins\SpreadsheetReader.cpp" />
     <ClCompile Include="Plugins\TextExtractor.cpp" />
     <ClCompile Include="Plugins\FileScanner.cpp" />
@@ -1889,6 +1891,8 @@
     <ClInclude Include="Plugins\AiApi.h" />
     <ClInclude Include="Plugins\FilesApi.h" />
     <ClInclude Include="Plugins\FileHasher.h" />
+    <ClInclude Include="Plugins\VectorApi.h" />
+    <ClInclude Include="Plugins\VectorMath.h" />
     <ClInclude Include="Plugins\SpreadsheetReader.h" />
     <ClInclude Include="Plugins\TextExtractor.h" />
     <ClInclude Include="Plugins\FileScanner.h" />

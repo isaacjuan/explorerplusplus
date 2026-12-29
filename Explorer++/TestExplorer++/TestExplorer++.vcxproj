@@ -425,6 +425,7 @@
     <ClCompile Include="HttpClientTest.cpp" />
     <ClCompile Include="TerminalTest.cpp" />
     <ClCompile Include="TextExtractorTest.cpp" />
+    <ClCompile Include="VectorMathTest.cpp" />
     <ClCompile Include="MovableModelTest.cpp" />
     <ClCompile Include="OneShotTimerTest.cpp" />
     <ClCompile Include="pch.cpp">
