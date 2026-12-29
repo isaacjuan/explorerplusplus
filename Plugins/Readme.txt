@@ -61,8 +61,13 @@ Global tables made available to every plugin:
                Turns each text into a vector (POST <endpoint>/embeddings). options are model and
                endpoint. Without an endpoint, the configured endpoint and API key are used. The
                key is never sent to an endpoint given in options. Remote endpoints must use https.
-               getInfo() -> { endpoint, model, isLocal }: where chat requests are sent. Use it to
-               ask for confirmation before sending file content to a remote service.
+               confirmSend(description [, title]) -> boolean: asks the user whether the content
+               that's described can be sent. Returns true without asking if the AI is on this
+               machine. The answer covers the next chat request and the ones made in its callback.
+               If a plugin doesn't call this, Explorer++ asks a general question itself before
+               anything is sent to a remote AI. For embed, that's once per plugin and AI until
+               Explorer++ is restarted. If the user says no, the callback gets (nil, error).
+               getInfo() -> { endpoint, model, isLocal }: where chat requests are sent.
   ui         - Messages are shown in the details panel if that's open: turn on View -> Display Window.
                It's on the right by default. If it's at the bottom, right-click it and choose the
                option to position it on the right.

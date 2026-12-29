@@ -889,10 +889,7 @@ local function askCommand()
         end
       end
 
-      local info = ai.getInfo()
-      if not info.isLocal and not ui.confirm(string.format(
-          "Parts of these files will be sent to a remote AI:\n%s (%s)\n\n%s\n\nContinue?",
-          info.endpoint, info.model, table.concat(sources, "\n")), TITLE) then
+      if not ai.confirmSend("Parts of these files:\n" .. table.concat(sources, "\n"), TITLE) then
         return
       end
 

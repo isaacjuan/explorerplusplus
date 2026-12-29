@@ -197,10 +197,7 @@ local function suggestTags(documents, problems)
     return
   end
 
-  local info = ai.getInfo()
-  if not info.isLocal and not ui.confirm(string.format(
-      "The start of %d file(s) will be sent to a remote AI:\n%s (%s)\n\nContinue?",
-      #documents, info.endpoint, info.model), TITLE) then
+  if not ai.confirmSend(string.format("The start of %d file(s)", #documents), TITLE) then
     return
   end
 

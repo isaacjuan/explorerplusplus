@@ -105,10 +105,7 @@ local function organizeCommand()
       return
     end
 
-    local info = ai.getInfo()
-    if not info.isLocal and not ui.confirm(string.format(
-        "The names of %d items will be sent to a remote AI:\n%s (%s)\n\nContinue?",
-        #scan.items, info.endpoint, info.model), TITLE) then
+    if not ai.confirmSend(string.format("The names of %d items", #scan.items), TITLE) then
       return
     end
 

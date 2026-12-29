@@ -29,7 +29,7 @@ void BindCommandApi(int pluginId, sol::state &state,
 	Plugins::PluginCommandManager *pluginCommandManager);
 void BindSelectionApi(sol::state &state, BrowserList *browserList);
 void BindFilesApi(sol::state &state, const Runtime *runtime);
-void BindAiApi(sol::state &state, AiClient *aiClient);
+void BindAiApi(sol::state &state, AiClient *aiClient, BrowserList *browserList);
 void BindUiApi(sol::state &state, BrowserList *browserList);
 template <typename T>
 void BindObserverMethods(sol::state &state, sol::table &parentTable,
@@ -47,7 +47,7 @@ void Plugins::BindAllApiMethods(int pluginId, sol::state &state, AppServices *ap
 	BindCommandApi(pluginId, state, appServices->GetPluginCommandManager());
 	BindSelectionApi(state, appServices->GetBrowserList());
 	BindFilesApi(state, appServices->GetRuntime());
-	BindAiApi(state, appServices->GetAiClient());
+	BindAiApi(state, appServices->GetAiClient(), appServices->GetBrowserList());
 	BindUiApi(state, appServices->GetBrowserList());
 }
 
@@ -170,9 +170,12 @@ void BindFilesApi(sol::state &state, const Runtime *runtime)
 	metaTable.set_function("recycle", &Plugins::FilesApi::Recycle, filesApi);
 }
 
-void BindAiApi(sol::state &state, AiClient *aiClient)
+void BindAiApi(sol::state &state, AiClient *aiClient, BrowserList *browserList)
 {
-	std::shared_ptr<Plugins::AiApi> aiApi = std::make_shared<Plugins::AiApi>(aiClient);
+	auto uiApi = std::make_shared<Plugins::UiApi>(browserList);
+	std::shared_ptr<Plugins::AiApi> aiApi = std::make_shared<Plugins::AiApi>(aiClient,
+		[uiApi](const std::string &text, const std::string &title)
+		{ return uiApi->Confirm(text, title); });
 
 	sol::table aiTable = state.create_named_table("ai");
 	sol::table metaTable = MarkTableReadOnly(state, aiTable);
@@ -180,6 +183,7 @@ void BindAiApi(sol::state &state, AiClient *aiClient)
 	metaTable.set_function("chat", &Plugins::AiApi::Chat, aiApi);
 	metaTable.set_function("ask", &Plugins::AiApi::Ask, aiApi);
 	metaTable.set_function("embed", &Plugins::AiApi::Embed, aiApi);
+	metaTable.set_function("confirmSend", &Plugins::AiApi::ConfirmSend, aiApi);
 	metaTable.set_function("getInfo", &Plugins::AiApi::GetInfo, aiApi);
 }
 

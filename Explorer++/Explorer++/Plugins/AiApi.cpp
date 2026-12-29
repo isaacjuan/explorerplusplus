@@ -7,10 +7,81 @@
 #include "AiClient.h"
 #include "../Helper/StringHelper.h"
 #include <sol/sol.hpp>
+#include <format>
 #include <stdexcept>
 
-Plugins::AiApi::AiApi(AiClient *aiClient) : m_aiClient(aiClient)
+namespace
 {
+
+constexpr char DEFAULT_TITLE[] = "AI";
+constexpr char DECLINED_MESSAGE[] =
+	"Nothing was sent, as you didn't agree to send it to a remote AI.";
+
+// Used when a plugin hasn't described what it sends.
+std::string DescribeTexts(size_t totalSize, const std::string &sample)
+{
+	constexpr size_t MAX_SAMPLE_LENGTH = 300;
+
+	auto wideSample = Utf8ToWide(sample);
+
+	if (wideSample.size() > MAX_SAMPLE_LENGTH)
+	{
+		wideSample = wideSample.substr(0, MAX_SAMPLE_LENGTH) + L"...";
+	}
+
+	return std::format("A plugin wants to send {} bytes of text, including:\n\n{}", totalSize,
+		WideToUtf8(wideSample));
+}
+
+}
+
+Plugins::AiApi::AiApi(AiClient *aiClient, ConfirmCallback confirmCallback) :
+	m_aiClient(aiClient),
+	m_confirmCallback(std::move(confirmCallback))
+{
+}
+
+bool Plugins::AiApi::ConfirmSend(const std::string &description, sol::optional<std::string> title)
+{
+	auto destination = GetChatDestination();
+	m_chatConsent.reset();
+
+	if (IsLocalAi(destination.first, destination.second))
+	{
+		return true;
+	}
+
+	if (!AskToSend(destination, description, title.value_or(DEFAULT_TITLE)))
+	{
+		return false;
+	}
+
+	m_chatConsent = destination;
+	return true;
+}
+
+Plugins::AiApi::Destination Plugins::AiApi::GetChatDestination() const
+{
+	return { m_aiClient->GetEndpoint(), m_aiClient->GetModel() };
+}
+
+bool Plugins::AiApi::AskToSend(const Destination &destination, const std::string &description,
+	const std::string &title)
+{
+	return m_confirmCallback(std::format("{}\n\nThis will be sent to a remote AI:\n{} ({})\n\n"
+										 "Continue?",
+								 description, WideToUtf8(destination.first),
+								 WideToUtf8(destination.second)),
+		title);
+}
+
+void Plugins::AiApi::OnChatRequestFinished()
+{
+	// Any request that follows from this one was made in its callback, so has already been counted.
+	if (--m_numChatRequests == 0)
+	{
+		m_chatConsent.reset();
+	}
 }
 
 int Plugins::AiApi::Chat(sol::table messages, sol::optional<sol::protected_function> callback)
@@ -80,6 +151,32 @@ int Plugins::AiApi::Embed(sol::table texts, sol::table options, sol::protected_f
 	std::string endpoint = options.get_or("endpoint", std::string());
 	std::string model = options.get_or("model", std::string());
 
+	Destination destination(endpoint.empty() ? m_aiClient->GetEndpoint() : Utf8ToWide(endpoint),
+		Utf8ToWide(model));
+
+	if (!textList.empty() && !IsLocalAi(destination.first, destination.second)
+		&& !m_embedConsents.contains(destination))
+	{
+		size_t totalSize = 0;
+
+		for (const auto &text : textList)
+		{
+			totalSize += text.size();
+		}
+
+		auto description = DescribeTexts(totalSize, textList[0])
+			+ "\n\nYou won't be asked again for this plugin and AI until Explorer++ is restarted. "
+			  "The plugin can send more text, such as the content of the files in a folder.";
+
+		if (!AskToSend(destination, description, DEFAULT_TITLE))
+		{
+			callback(sol::nil, DECLINED_MESSAGE);
+			return m_nextRequestId++;
+		}
+
+		m_embedConsents.insert(destination);
+	}
+
 	int requestId = m_nextRequestId++;
 	m_callbacks.insert_or_assign(requestId, std::move(callback));
 
@@ -119,6 +216,29 @@ int Plugins::AiApi::Send(std::vector<AiMessage> messages,
 		m_callbacks.insert_or_assign(requestId, *callback);
 	}
 
+	auto destination = GetChatDestination();
+
+	if (!IsLocalAi(destination.first, destination.second) && m_chatConsent != destination)
+	{
+		size_t totalSize = 0;
+
+		for (const auto &message : messages)
+		{
+			totalSize += message.content.size();
+		}
+
+		if (!AskToSend(destination, DescribeTexts(totalSize, messages.back().content),
+				DEFAULT_TITLE))
+		{
+			InvokeCallback(requestId, { std::nullopt, DECLINED_MESSAGE });
+			return requestId;
+		}
+
+		m_chatConsent = destination;
+	}
+
+	m_numChatRequests++;
+
 	std::weak_ptr<AiApi> weak = weak_from_this();
 
 	m_aiClient->Chat(std::move(messages),
@@ -129,6 +249,7 @@ int Plugins::AiApi::Send(std::vector<AiMessage> messages,
 			if (self)
 			{
 				self->InvokeCallback(requestId, std::move(result));
+				self->OnChatRequestFinished();
 			}
 		});
 

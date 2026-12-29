@@ -136,10 +136,7 @@ local function sourceNote(document)
 end
 
 local function confirmRemote(title, names)
-  local info = ai.getInfo()
-  return info.isLocal or ui.confirm(string.format(
-    "The text of these files will be sent to a remote AI:\n%s (%s)\n\n%s\n\nContinue?",
-    info.endpoint, info.model, table.concat(names, "\n")), title)
+  return ai.confirmSend("The text of these files:\n" .. table.concat(names, "\n"), title)
 end
 
 local function chat(instructions, text, callback)

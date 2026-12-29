@@ -7,10 +7,7 @@
 local MAX_FILE_BYTES = 60000
 
 local function explainText(item, text, info)
-  local service = ai.getInfo()
-  if not service.isLocal and not ui.confirm(string.format(
-      "The content of %s will be sent to a remote AI:\n%s (%s)\n\nContinue?",
-      item.name, service.endpoint, service.model), "AI: explain selected file") then
+  if not ai.confirmSend("The content of " .. item.name, "AI: explain selected file") then
     return
   end
 
