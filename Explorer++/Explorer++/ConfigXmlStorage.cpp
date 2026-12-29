@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "ConfigXmlStorage.h"
+#include "AiApiKeyStorage.h"
 #include "Config.h"
 #include "CustomFontStorage.h"
 #include "StartupFoldersXmlStorage.h"
@@ -265,7 +266,10 @@ void LoadFromNode(IXMLDOMNode *settingsNode, Config &config)
 	GetBoolSetting(settingsNode, L"EnablePlugins", config.enablePlugins);
 	GetTextSetting(settingsNode, L"AiEndpoint", config.aiEndpoint);
 	GetTextSetting(settingsNode, L"AiModel", config.aiModel);
-	GetTextSetting(settingsNode, L"AiApiKey", config.aiApiKey);
+
+	std::wstring storedApiKey;
+	GetTextSetting(settingsNode, AiApiKeyStorage::SETTING_NAME, storedApiKey);
+	AiApiKeyStorage::Load(storedApiKey, config);
 
 	if (wil::com_ptr_nothrow<IXMLDOMNode> node;
 		GetSettingNode(settingsNode, MAIN_FONT_NODE_NAME, &node) == S_OK)
@@ -389,8 +393,8 @@ void SaveToNode(IXMLDOMDocument *xmlDocument, IXMLDOMElement *settingsNode, cons
 		config.aiEndpoint.c_str());
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME, L"AiModel",
 		config.aiModel.c_str());
-	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME, L"AiApiKey",
-		config.aiApiKey.c_str());
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		AiApiKeyStorage::SETTING_NAME, AiApiKeyStorage::Save(config).c_str());
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"OneClickActivate",
 		XMLSettings::EncodeBoolValue(config.globalFolderSettings.oneClickActivate.get()));

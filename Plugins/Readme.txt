@@ -93,8 +93,8 @@ configured in Tools -> Options -> AI. The Preset drop-down can fill in the endpo
 for DeepSeek (cloud: https://api.deepseek.com, deepseek-chat) or Ollama (local:
 http://127.0.0.1:11434/v1, qwen4:35b-a3b), or you can enter your own values ("Custom").
 A remote endpoint must use https. Plain http is only allowed for this machine (127.0.0.1, ::1 or
-localhost). When an API key is set it is sent as "Authorization: Bearer <key>". The key is stored in plain
-text in the Explorer++ configuration.
+localhost). When an API key is set it is sent as "Authorization: Bearer <key>". The key is stored
+encrypted for your Windows user account. It has to be entered again on another machine.
 
 The manifest's "std_libs_required" list controls which Lua standard libraries are opened
 (e.g. ["base", "table", "string"]).

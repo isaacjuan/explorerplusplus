@@ -79,11 +79,15 @@ struct Config
 	bool enablePlugins = true;
 
 	// AI support (used by Lua plugins through the ai.* API). Endpoint is an OpenAI-compatible base
-	// URL, e.g. http://127.0.0.1:8080/v1. The key is stored in plain text in the config store and is
-	// sent as "Authorization: Bearer <key>" when non-empty.
+	// URL, e.g. http://127.0.0.1:8080/v1. The key is encrypted when stored (see
+	// AiApiKeyStorage) and is sent as "Authorization: Bearer <key>" when non-empty.
 	std::wstring aiEndpoint;
 	std::wstring aiModel;
 	std::wstring aiApiKey;
+
+	// The stored key, if it was encrypted by another user or on another machine (e.g. when config.xml
+	// is on a USB drive). It's kept, so that it still works there, until a new key is entered.
+	std::wstring unreadableAiApiKey;
 
 	ValueWrapper<std::optional<CustomFont>> mainFont;
 

@@ -419,6 +419,7 @@
     <ClCompile Include="ResourceHelperTest.cpp" />
     <ClCompile Include="ServiceProviderTest.cpp" />
     <ClCompile Include="ManifestTest.cpp" />
+    <ClCompile Include="AiApiKeyStorageTest.cpp" />
     <ClCompile Include="AiApiTest.cpp" />
     <ClCompile Include="AiClientTest.cpp" />
     <ClCompile Include="FilesApiTest.cpp" />

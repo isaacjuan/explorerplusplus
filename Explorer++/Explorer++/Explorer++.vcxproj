@@ -1160,6 +1160,7 @@
     <ClCompile Include="AboutDialog.cpp" />
     <ClCompile Include="AcceleratorManager.cpp" />
     <ClCompile Include="AddressBarView.cpp" />
+    <ClCompile Include="AiApiKeyStorage.cpp" />
     <ClCompile Include="AiClient.cpp" />
     <ClCompile Include="AiOptionsPage.cpp" />
     <ClCompile Include="App.cpp" />
@@ -1878,6 +1879,7 @@
     <ClInclude Include="MassRenameDialog.h" />
     <ClInclude Include="Plugins\MenuApi.h" />
     <ClInclude Include="AcceleratorHelper.h" />
+    <ClInclude Include="AiApiKeyStorage.h" />
     <ClInclude Include="AiClient.h" />
     <ClInclude Include="AiOptionsPage.h" />
     <ClInclude Include="MenuRanges.h" />

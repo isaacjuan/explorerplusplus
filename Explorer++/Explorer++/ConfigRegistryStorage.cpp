@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "ConfigRegistryStorage.h"
+#include "AiApiKeyStorage.h"
 #include "Config.h"
 #include "CustomFontStorage.h"
 #include "StartupFoldersRegistryStorage.h"
@@ -237,7 +238,10 @@ void LoadFromKey(HKEY settingsKey, Config &config)
 		config.enablePlugins);
 	RegistrySettings::ReadString(settingsKey, L"AiEndpoint", config.aiEndpoint);
 	RegistrySettings::ReadString(settingsKey, L"AiModel", config.aiModel);
-	RegistrySettings::ReadString(settingsKey, L"AiApiKey", config.aiApiKey);
+
+	std::wstring storedApiKey;
+	RegistrySettings::ReadString(settingsKey, AiApiKeyStorage::SETTING_NAME, storedApiKey);
+	AiApiKeyStorage::Load(storedApiKey, config);
 }
 
 void SaveToKey(HKEY settingsKey, const Config &config)
@@ -385,7 +389,8 @@ void SaveToKey(HKEY settingsKey, const Config &config)
 	RegistrySettings::SaveDword(settingsKey, L"EnablePlugins", config.enablePlugins);
 	RegistrySettings::SaveString(settingsKey, L"AiEndpoint", config.aiEndpoint);
 	RegistrySettings::SaveString(settingsKey, L"AiModel", config.aiModel);
-	RegistrySettings::SaveString(settingsKey, L"AiApiKey", config.aiApiKey);
+	RegistrySettings::SaveString(settingsKey, AiApiKeyStorage::SETTING_NAME,
+		AiApiKeyStorage::Save(config));
 }
 
 }
