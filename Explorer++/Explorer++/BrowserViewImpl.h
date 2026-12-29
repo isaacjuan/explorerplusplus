@@ -38,6 +38,7 @@ class ShellBrowser;
 class ShellBrowserEvents;
 class StatusBarView;
 class TabEvents;
+class GitPanelView;
 class TerminalPanelView;
 class ThemeManager;
 class ThemeWindowTracker;
@@ -68,6 +69,7 @@ public:
 		int displayWindowWidth = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_WIDTH;
 		int displayWindowHeight = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_HEIGHT;
 		int terminalHeight = LayoutDefaults::DEFAULT_TERMINAL_HEIGHT;
+		int gitPanelWidth = LayoutDefaults::DEFAULT_GIT_PANEL_WIDTH;
 	};
 
 	BrowserViewImpl(Browser *browser, const RECT &bounds, const PanelSizes &layoutSizes,
@@ -84,6 +86,7 @@ public:
 	FoldersPaneView *GetFoldersPaneView() const;
 	DisplayWindowView *GetDisplayWindowView() const;
 	TerminalPanelView *GetTerminalPanelView() const;
+	GitPanelView *GetGitPanelView() const;
 	StatusBarView *GetStatusBarView() const;
 
 	void Show(WindowShowState showState);
@@ -119,6 +122,10 @@ private:
 	static constexpr int TERMINAL_MINIMUM_HEIGHT = 90_px;
 	static constexpr double TERMINAL_MAXIMUM_HEIGHT_PERCENTAGE = 0.7;
 
+	static constexpr double GIT_PANEL_DEFAULT_WIDTH_PERCENTAGE = 0.35;
+	static constexpr int GIT_PANEL_MINIMUM_WIDTH = 200_px;
+	static constexpr double GIT_PANEL_MAXIMUM_WIDTH_PERCENTAGE = 0.7;
+
 	struct PanelLayout
 	{
 		RECT mainRebar;
@@ -127,6 +134,7 @@ private:
 		RECT tabContent;
 		std::optional<RECT> displayWindow;
 		std::optional<RECT> terminal;
+		std::optional<RECT> gitPanel;
 		std::optional<RECT> statusBar;
 	};
 
@@ -144,6 +152,7 @@ private:
 	void OnDisplayWindowResizeRequested(DisplayWindowView::ResizeDimension dimension,
 		int updatedSize);
 	void OnTerminalResizeRequested(int updatedHeight);
+	void OnGitPanelResizeRequested(int updatedWidth);
 
 	void MaybeUpdateTabBarVisibility();
 	void ShowTabBar();
@@ -201,6 +210,7 @@ private:
 	std::unique_ptr<FoldersPaneView> m_foldersPaneView;
 	std::unique_ptr<DisplayWindowView> m_displayWindowView;
 	std::unique_ptr<TerminalPanelView> m_terminalPanelView;
+	std::unique_ptr<GitPanelView> m_gitPanelView;
 	std::unique_ptr<StatusBarView> m_statusBarView;
 
 	WeakPtrFactory<BrowserViewImpl> m_weakPtrFactory{ this };

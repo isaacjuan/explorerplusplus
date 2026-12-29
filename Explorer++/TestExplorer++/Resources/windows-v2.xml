@@ -3,7 +3,7 @@
 <ExplorerPlusPlus>
 	<Windows>
 		<Window X="618" Y="598" Width="1207" Height="651" ShowState="0" SelectedTab="0"
-			TreeViewWidth="430" DisplayWindowWidth="610" DisplayWindowHeight="429">
+			TreeViewWidth="430" DisplayWindowWidth="610" TerminalHeight="321" GitPanelWidth="345" DisplayWindowHeight="429">
 			<Tabs>
 				<Tab Directory="c:\fake1" />
 			</Tabs>

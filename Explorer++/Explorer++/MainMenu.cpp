@@ -154,6 +154,7 @@ void MainMenu::BuildViewMenu(Browser *browser, AppServices *appServices)
 	AppendItem(menuView, IDM_VIEW_FOLDERS, IDS_VIEW_FOLDERS);
 	AppendItem(menuView, IDM_VIEW_DISPLAYWINDOW, IDS_VIEW_DISPLAYWINDOW);
 	AppendItem(menuView, IDM_VIEW_TERMINAL, IDS_VIEW_TERMINAL);
+	AppendItem(menuView, IDM_VIEW_GIT_PANEL, IDS_VIEW_GIT_PANEL);
 
 	auto *toolbarsMenuView = AppendSubMenu(menuView, IDS_VIEW_TOOLBARS_POPUP);
 	m_childMenus.push_back(std::make_unique<ToolbarOptionsMenu>(toolbarsMenuView,
@@ -606,6 +607,8 @@ std::optional<UINT> MainMenu::MaybeGetHelpTextIdForCommand(WORD id)
 
 	case IDM_VIEW_TERMINAL:
 		return IDS_VIEW_TERMINAL_HELP_TEXT;
+	case IDM_VIEW_GIT_PANEL:
+		return IDS_VIEW_GIT_PANEL_HELP_TEXT;
 
 	case IDM_VIEW_DECREASE_TEXT_SIZE:
 		return IDS_VIEW_DECREASE_TEXT_SIZE_HELP_TEXT;
@@ -706,6 +709,12 @@ MenuItemCheckedCallback MainMenu::MaybeGetCheckedCallback(WORD id) const
 		return [this]
 		{
 			return m_config->showTerminal.get();
+		};
+
+	case IDM_VIEW_GIT_PANEL:
+		return [this]
+		{
+			return m_config->showGitPanel.get();
 		};
 
 	case IDM_VIEW_AUTOARRANGE:

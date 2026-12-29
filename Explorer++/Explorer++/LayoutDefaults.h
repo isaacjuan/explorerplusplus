@@ -14,6 +14,9 @@ inline constexpr UINT DEFAULT_DISPLAY_WINDOW_HEIGHT = 90;
 // This is replaced with a height that's suitable for the display when the terminal is first shown.
 inline constexpr UINT DEFAULT_TERMINAL_HEIGHT = 0;
 
+// This is replaced in the same way.
+inline constexpr UINT DEFAULT_GIT_PANEL_WIDTH = 0;
+
 RECT GetDefaultMainWindowBounds();
 
 }

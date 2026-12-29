@@ -27,6 +27,11 @@
     "fmt",
     "glog",
     "gtest",
+    {
+      "name": "libgit2",
+      "default-features": false,
+      "features": [ "pcre2" ]
+    },
     "lua",
     "magic-enum",
     "nlohmann-json",

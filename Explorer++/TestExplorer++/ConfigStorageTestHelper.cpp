@@ -26,6 +26,7 @@ Config BuildReference()
 	config.defaultFolderSettings.showInGroups = true;
 	config.enablePlugins = false;
 	config.showTerminal = false;
+	config.showGitPanel = false;
 	config.terminalShell = TerminalShell::CommandPrompt;
 	config.aiEndpoint = L"http://127.0.0.1:8080/v1";
 	config.aiModel = L"test-model";

@@ -47,6 +47,7 @@ struct Config
 	ValueWrapper<bool> showStatusBar = true;
 	ValueWrapper<bool> showDisplayWindow = true;
 	ValueWrapper<bool> showTerminal = true;
+	ValueWrapper<bool> showGitPanel = true;
 	TerminalShell terminalShell = TerminalShell::PowerShell;
 	bool alwaysOpenNewTab = false;
 	bool openNewTabNextToCurrent = false;

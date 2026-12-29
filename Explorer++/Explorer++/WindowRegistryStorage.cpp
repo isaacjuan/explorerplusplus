@@ -122,6 +122,7 @@ const wchar_t SETTING_TREEVIEW_WIDTH[] = L"TreeViewWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_WIDTH[] = L"DisplayWindowWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_HEIGHT[] = L"DisplayWindowHeight";
 const wchar_t SETTING_TERMINAL_HEIGHT[] = L"TerminalHeight";
+const wchar_t SETTING_GIT_PANEL_WIDTH[] = L"GitPanelWidth";
 const wchar_t SETTING_MAIN_TOOLBAR_BUTTONS[] = L"MainToolbarButtons";
 
 const wchar_t TABS_SUB_KEY_PATH[] = L"Tabs";
@@ -230,6 +231,9 @@ std::optional<WindowStorageData> LoadWindow(HKEY applicationKey, HKEY windowKey,
 	RegistrySettings::Read32BitValueFromRegistry(windowKey, SETTING_TERMINAL_HEIGHT,
 		terminalHeight);
 
+	int gitPanelWidth = LayoutDefaults::DEFAULT_GIT_PANEL_WIDTH;
+	RegistrySettings::Read32BitValueFromRegistry(windowKey, SETTING_GIT_PANEL_WIDTH, gitPanelWidth);
+
 	std::vector<RebarBandStorageData> mainRebarInfo;
 
 	if (wil::unique_hkey mainRebarKey; SUCCEEDED(wil::reg::open_unique_key_nothrow(windowKey,
@@ -260,7 +264,8 @@ std::optional<WindowStorageData> LoadWindow(HKEY applicationKey, HKEY windowKey,
 		.treeViewWidth = treeViewWidth,
 		.displayWindowWidth = displayWindowWidth,
 		.displayWindowHeight = displayWindowHeight,
-		.terminalHeight = terminalHeight };
+		.terminalHeight = terminalHeight,
+		.gitPanelWidth = gitPanelWidth };
 }
 
 std::vector<WindowStorageData> Load(HKEY applicationKey, HKEY windowsKey)
@@ -306,6 +311,7 @@ void SaveWindow(HKEY windowKey, const WindowStorageData &window)
 	RegistrySettings::SaveDword(windowKey, SETTING_DISPLAY_WINDOW_HEIGHT,
 		window.displayWindowHeight);
 	RegistrySettings::SaveDword(windowKey, SETTING_TERMINAL_HEIGHT, window.terminalHeight);
+	RegistrySettings::SaveDword(windowKey, SETTING_GIT_PANEL_WIDTH, window.gitPanelWidth);
 
 	wil::unique_hkey tabsKey;
 	HRESULT hr = wil::reg::create_unique_key_nothrow(windowKey, TABS_SUB_KEY_PATH, tabsKey,

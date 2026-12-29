@@ -35,6 +35,7 @@ struct WindowStorageData
 	int displayWindowWidth = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_WIDTH;
 	int displayWindowHeight = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_HEIGHT;
 	int terminalHeight = LayoutDefaults::DEFAULT_TERMINAL_HEIGHT;
+	int gitPanelWidth = LayoutDefaults::DEFAULT_GIT_PANEL_WIDTH;
 
 	// This is only used in tests.
 	bool operator==(const WindowStorageData &other) const;

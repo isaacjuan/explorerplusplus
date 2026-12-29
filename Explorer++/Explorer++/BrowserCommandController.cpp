@@ -282,6 +282,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		m_config->showTerminal = !m_config->showTerminal.get();
 		break;
 
+	case IDM_VIEW_GIT_PANEL:
+		m_config->showGitPanel = !m_config->showGitPanel.get();
+		break;
+
 	case IDM_VIEW_DECREASE_TEXT_SIZE:
 		OnChangeMainFontSize(FontSizeType::Decrease);
 		break;

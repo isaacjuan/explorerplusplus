@@ -29,6 +29,7 @@
 #include "StatusBarView.h"
 #include "TabBar.h"
 #include "TabEvents.h"
+#include "Git/GitPanelView.h"
 #include "Terminal/TerminalPanelView.h"
 #include "ThemeWindowTracker.h"
 #include "WindowMenuView.h"
@@ -185,6 +186,8 @@ void BrowserViewImpl::SetUpLayoutListeners(TabEvents *tabEvents)
 	m_connections.push_back(
 		m_config->showTerminal.addObserver(std::bind(&BrowserViewImpl::UpdateLayout, this)));
 	m_connections.push_back(
+		m_config->showGitPanel.addObserver(std::bind(&BrowserViewImpl::UpdateLayout, this)));
+	m_connections.push_back(
 		m_config->showTabBarAtBottom.addObserver(std::bind(&BrowserViewImpl::UpdateLayout, this)));
 	m_connections.push_back(
 		m_config->extendTabControl.addObserver(std::bind(&BrowserViewImpl::UpdateLayout, this)));
@@ -209,6 +212,15 @@ void BrowserViewImpl::CreateViews(const ThemeManager *themeManager)
 	m_terminalPanelView = std::make_unique<TerminalPanelView>(GetHWND(), themeManager);
 	m_terminalPanelView->SetResizeRequestedCallback(
 		std::bind_front(&BrowserViewImpl::OnTerminalResizeRequested, this));
+
+	// The height is shared with the terminal, as they're next to each other.
+	m_gitPanelView = std::make_unique<GitPanelView>(GetHWND(), themeManager);
+	m_gitPanelView->SetHeightRequestedCallback(
+		std::bind_front(&BrowserViewImpl::OnTerminalResizeRequested, this));
+	m_gitPanelView->SetWidthRequestedCallback(
+		std::bind_front(&BrowserViewImpl::OnGitPanelResizeRequested, this));
+	m_gitPanelView->SetAvailabilityChangedCallback(
+		std::bind_front(&BrowserViewImpl::UpdateLayout, this));
 
 	m_statusBarView = std::make_unique<StatusBarView>(this, m_config);
 }
@@ -252,6 +264,13 @@ void BrowserViewImpl::OnDisplayWindowResizeRequested(DisplayWindowView::ResizeDi
 void BrowserViewImpl::OnTerminalResizeRequested(int updatedHeight)
 {
 	m_panelSizes.terminalHeight = updatedHeight;
+
+	UpdateLayout();
+}
+
+void BrowserViewImpl::OnGitPanelResizeRequested(int updatedWidth)
+{
+	m_panelSizes.gitPanelWidth = updatedWidth;
 
 	UpdateLayout();
 }
@@ -340,6 +359,11 @@ DisplayWindowView *BrowserViewImpl::GetDisplayWindowView() const
 TerminalPanelView *BrowserViewImpl::GetTerminalPanelView() const
 {
 	return m_terminalPanelView.get();
+}
+
+GitPanelView *BrowserViewImpl::GetGitPanelView() const
+{
+	return m_gitPanelView.get();
 }
 
 StatusBarView *BrowserViewImpl::GetStatusBarView() const
@@ -496,6 +520,7 @@ void BrowserViewImpl::UpdateLayout()
 		panelLayout.tabBarBacking);
 	batch.PlaceOrHide(m_displayWindowView->GetHWND(), panelLayout.displayWindow);
 	batch.PlaceOrHide(m_terminalPanelView->GetHWND(), panelLayout.terminal);
+	batch.PlaceOrHide(m_gitPanelView->GetHWND(), panelLayout.gitPanel);
 	batch.PlaceOrHide(m_statusBarView->GetHWND(), panelLayout.statusBar);
 
 	auto *tabBar = m_browser->GetActivePane()->GetTabBar();
@@ -550,7 +575,9 @@ BrowserViewImpl::PanelLayout BrowserViewImpl::DeterminePanelLayout()
 		layout.displayWindow = layoutRect.TakeBottom(m_panelSizes.displayWindowHeight);
 	}
 
-	if (m_config->showTerminal.get())
+	bool showGitPanel = m_config->showGitPanel.get() && m_gitPanelView->IsAvailable();
+
+	if (m_config->showTerminal.get() || showGitPanel)
 	{
 		if (m_panelSizes.terminalHeight == LayoutDefaults::DEFAULT_TERMINAL_HEIGHT)
 		{
@@ -563,8 +590,36 @@ BrowserViewImpl::PanelLayout BrowserViewImpl::DeterminePanelLayout()
 			TERMINAL_MAXIMUM_HEIGHT_PERCENTAGE * GetRectHeight(&browserClientRect));
 		int minHeight = std::min(
 			dpiCompatibility.ScaleValue(GetHWND(), TERMINAL_MINIMUM_HEIGHT), maxHeight);
-		layout.terminal =
+		RECT bottomRect =
 			layoutRect.TakeBottom(std::clamp(m_panelSizes.terminalHeight, minHeight, maxHeight));
+
+		if (m_config->showTerminal.get() && showGitPanel)
+		{
+			int width = GetRectWidth(&bottomRect);
+
+			if (m_panelSizes.gitPanelWidth == LayoutDefaults::DEFAULT_GIT_PANEL_WIDTH)
+			{
+				m_panelSizes.gitPanelWidth =
+					static_cast<int>(GIT_PANEL_DEFAULT_WIDTH_PERCENTAGE * width);
+			}
+
+			int maxWidth = static_cast<int>(GIT_PANEL_MAXIMUM_WIDTH_PERCENTAGE * width);
+			int minWidth = std::min(
+				dpiCompatibility.ScaleValue(GetHWND(), GIT_PANEL_MINIMUM_WIDTH), maxWidth);
+
+			LayoutRect bottomLayoutRect(bottomRect);
+			layout.gitPanel = bottomLayoutRect.TakeRight(
+				std::clamp(m_panelSizes.gitPanelWidth, minWidth, maxWidth));
+			layout.terminal = bottomLayoutRect.GetRemaining();
+		}
+		else if (showGitPanel)
+		{
+			layout.gitPanel = bottomRect;
+		}
+		else
+		{
+			layout.terminal = bottomRect;
+		}
 	}
 
 	int tabStripHeight =

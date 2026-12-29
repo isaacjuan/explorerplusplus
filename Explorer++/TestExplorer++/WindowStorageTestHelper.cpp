@@ -35,6 +35,8 @@ std::vector<WindowStorageData> BuildV2ReferenceWindows(TestStorageType storageTy
 			.treeViewWidth = 430,
 			.displayWindowWidth = 610,
 			.displayWindowHeight = 429,
+			.terminalHeight = 321,
+			.gitPanelWidth = 345,
 		},
 		{
 			.bounds = { 212, 40, 400, 1073 },

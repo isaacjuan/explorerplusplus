@@ -198,6 +198,7 @@ void LoadFromNode(IXMLDOMNode *settingsNode, Config &config)
 	GetBoolSetting(settingsNode, L"ShowDrivesToolbar", config.showDrivesToolbar);
 	GetBoolSetting(settingsNode, L"ShowDisplayWindow", config.showDisplayWindow);
 	GetBoolSetting(settingsNode, L"ShowTerminal", config.showTerminal);
+	GetBoolSetting(settingsNode, L"ShowGitPanel", config.showGitPanel);
 	GetEnumSetting(settingsNode, L"TerminalShell", config.terminalShell);
 	GetBoolSetting(settingsNode, L"ShowExtensions", config.globalFolderSettings.showExtensions);
 	GetBoolSetting(settingsNode, L"ShowFilePreviews", config.showFilePreviews);
@@ -420,6 +421,8 @@ void SaveToNode(IXMLDOMDocument *xmlDocument, IXMLDOMElement *settingsNode, cons
 		L"ShowDisplayWindow", XMLSettings::EncodeBoolValue(config.showDisplayWindow.get()));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"ShowTerminal", XMLSettings::EncodeBoolValue(config.showTerminal.get()));
+	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
+		L"ShowGitPanel", XMLSettings::EncodeBoolValue(config.showGitPanel.get()));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,
 		L"TerminalShell", XMLSettings::EncodeIntValue(static_cast<int>(config.terminalShell)));
 	XMLSettings::WriteStandardSetting(xmlDocument, settingsNode, SETTING_NODE_NAME,

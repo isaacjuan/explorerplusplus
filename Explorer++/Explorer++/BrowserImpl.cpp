@@ -37,6 +37,7 @@
 #include "TabEvents.h"
 #include "TabRestorer.h"
 #include "TabStorage.h"
+#include "Git/GitPanel.h"
 #include "Terminal/TerminalPanel.h"
 #include "WindowStorage.h"
 #include <fmt/xchar.h>
@@ -56,7 +57,8 @@ BrowserImpl::BrowserImpl(const WindowStorageData &storageData,
 	m_resourceLoader(appServices->GetResourceLoader()),
 	m_view(this, storageData.bounds,
 		{ storageData.treeViewWidth, storageData.displayWindowWidth,
-			storageData.displayWindowHeight, storageData.terminalHeight },
+			storageData.displayWindowHeight, storageData.terminalHeight,
+			storageData.gitPanelWidth },
 		appServices),
 	m_commandController(this, appServices),
 	m_applicationExecutor(this),
@@ -91,6 +93,8 @@ void BrowserImpl::Initialize(const WindowStorageData &storageData,
 
 	m_terminalPanel =
 		std::make_unique<TerminalPanel>(m_view.GetTerminalPanelView(), this, m_appServices);
+
+	m_gitPanel = std::make_unique<GitPanel>(m_view.GetGitPanelView(), this, m_appServices);
 
 	m_statusBar = std::make_unique<StatusBar>(m_view.GetStatusBarView(), this, m_config,
 		m_tabEvents, m_shellBrowserEvents, m_navigationEvents, m_resourceLoader);
@@ -492,7 +496,8 @@ WindowStorageData BrowserImpl::GetStorageData() const
 		.treeViewWidth = panelSizes.treeViewWidth,
 		.displayWindowWidth = panelSizes.displayWindowWidth,
 		.displayWindowHeight = panelSizes.displayWindowHeight,
-		.terminalHeight = panelSizes.terminalHeight };
+		.terminalHeight = panelSizes.terminalHeight,
+		.gitPanelWidth = panelSizes.gitPanelWidth };
 }
 
 void BrowserImpl::TryClose()

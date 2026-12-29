@@ -221,6 +221,7 @@ const wchar_t SETTING_TREEVIEW_WIDTH[] = L"TreeViewWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_WIDTH[] = L"DisplayWindowWidth";
 const wchar_t SETTING_DISPLAY_WINDOW_HEIGHT[] = L"DisplayWindowHeight";
 const wchar_t SETTING_TERMINAL_HEIGHT[] = L"TerminalHeight";
+const wchar_t SETTING_GIT_PANEL_WIDTH[] = L"GitPanelWidth";
 
 const wchar_t TABS_NODE_NAME[] = L"Tabs";
 const wchar_t MAIN_REBAR_NODE_NAME[] = L"Toolbars";
@@ -332,6 +333,9 @@ std::optional<WindowStorageData> LoadWindow(IXMLDOMNode *rootNode, IXMLDOMNode *
 	int terminalHeight = LayoutDefaults::DEFAULT_TERMINAL_HEIGHT;
 	XMLSettings::GetIntFromMap(attributeMap.get(), SETTING_TERMINAL_HEIGHT, terminalHeight);
 
+	int gitPanelWidth = LayoutDefaults::DEFAULT_GIT_PANEL_WIDTH;
+	XMLSettings::GetIntFromMap(attributeMap.get(), SETTING_GIT_PANEL_WIDTH, gitPanelWidth);
+
 	std::vector<RebarBandStorageData> mainRebarInfo;
 
 	wil::com_ptr_nothrow<IXMLDOMNode> mainRebarNode;
@@ -371,7 +375,8 @@ std::optional<WindowStorageData> LoadWindow(IXMLDOMNode *rootNode, IXMLDOMNode *
 		.treeViewWidth = treeViewWidth,
 		.displayWindowWidth = displayWindowWidth,
 		.displayWindowHeight = displayWindowHeight,
-		.terminalHeight = terminalHeight };
+		.terminalHeight = terminalHeight,
+		.gitPanelWidth = gitPanelWidth };
 }
 
 std::vector<WindowStorageData> Load(IXMLDOMNode *rootNode, IXMLDOMNode *windowsNode)
@@ -438,6 +443,8 @@ void SaveWindow(IXMLDOMDocument *xmlDocument, IXMLDOMNode *windowsNode,
 		XMLSettings::EncodeIntValue(window.displayWindowHeight));
 	XMLSettings::AddAttributeToNode(xmlDocument, windowNode.get(), SETTING_TERMINAL_HEIGHT,
 		XMLSettings::EncodeIntValue(window.terminalHeight));
+	XMLSettings::AddAttributeToNode(xmlDocument, windowNode.get(), SETTING_GIT_PANEL_WIDTH,
+		XMLSettings::EncodeIntValue(window.gitPanelWidth));
 
 	wil::com_ptr_nothrow<IXMLDOMElement> tabsNode;
 	auto tabsNodeName = wil::make_bstr_nothrow(TABS_NODE_NAME);

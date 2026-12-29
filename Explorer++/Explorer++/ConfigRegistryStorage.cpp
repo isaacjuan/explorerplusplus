@@ -43,6 +43,8 @@ void LoadFromKey(HKEY settingsKey, Config &config)
 		config.showDisplayWindow);
 	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"ShowTerminal",
 		config.showTerminal);
+	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"ShowGitPanel",
+		config.showGitPanel);
 	RegistrySettings::ReadEnumValue(settingsKey, L"TerminalShell", config.terminalShell);
 	RegistrySettings::Read32BitValueFromRegistry(settingsKey, L"ShowFolderSizes",
 		config.globalFolderSettings.showFolderSizes);
@@ -263,6 +265,7 @@ void SaveToKey(HKEY settingsKey, const Config &config)
 		config.globalFolderSettings.showFriendlyDates);
 	RegistrySettings::SaveDword(settingsKey, L"ShowDisplayWindow", config.showDisplayWindow.get());
 	RegistrySettings::SaveDword(settingsKey, L"ShowTerminal", config.showTerminal.get());
+	RegistrySettings::SaveDword(settingsKey, L"ShowGitPanel", config.showGitPanel.get());
 	RegistrySettings::SaveDword(settingsKey, L"TerminalShell",
 		static_cast<DWORD>(config.terminalShell));
 	RegistrySettings::SaveDword(settingsKey, L"ShowFolderSizes",
