@@ -101,6 +101,8 @@ public:
 	AddressBarView *GetAddressBarView() const override;
 	void FocusNextWindow(FocusChangeDirection direction) override;
 	bool ShowMessageInPanel(const std::wstring &title, const std::wstring &text) override;
+	bool ShowChangesInPanel(const std::wstring &title,
+		const std::vector<Git::ChangedLine> &changes) override;
 	bool IsTerminalWindow(HWND hwnd) const override;
 
 	// ViewBase

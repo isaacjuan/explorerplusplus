@@ -14,6 +14,7 @@
 #include "BrowserPane.h"
 #include "BrowserPaneView.h"
 #include "Config.h"
+#include "DarkModeManager.h"
 #include "DrivesToolbarView.h"
 #include "FoldersPaneView.h"
 #include "MainRebarView.h"
@@ -78,6 +79,10 @@ BrowserViewImpl::BrowserViewImpl(Browser *browser, const RECT &bounds,
 	EnableDropTarget(this);
 
 	CreateViews(appServices->GetThemeManager());
+
+	// The WindowThemeManager was created earlier, so it has already updated the windows at this point.
+	m_connections.push_back(appServices->GetDarkModeManager()->AddDarkModeStatusChangedObserver(
+		std::bind([this] { m_displayWindowView->OnThemeChanged(); })));
 }
 
 BrowserViewImpl::~BrowserViewImpl() = default;
@@ -284,6 +289,12 @@ bool BrowserViewImpl::IsTerminalWindow(HWND hwnd) const
 bool BrowserViewImpl::ShowMessageInPanel(const std::wstring &title, const std::wstring &text)
 {
 	return m_displayWindowView->ShowMessage(title, text);
+}
+
+bool BrowserViewImpl::ShowChangesInPanel(const std::wstring &title,
+	const std::vector<Git::ChangedLine> &changes)
+{
+	return m_displayWindowView->ShowChanges(title, changes);
 }
 
 void BrowserViewImpl::MaybeUpdateTabBarVisibility()

@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "MarkdownRenderer.h"
+#include "RtfHelper.h"
 #include "../Helper/StringHelper.h"
 #include <md4c.h>
 #include <algorithm>
@@ -20,38 +21,6 @@ namespace
 // All distances are in twips.
 constexpr int INDENT = 300;
 constexpr int CELL_MARGIN = 80;
-
-std::string EscapeForRtf(const std::wstring &text)
-{
-	std::string escaped;
-
-	for (wchar_t c : text)
-	{
-		if (c == L'\\' || c == L'{' || c == L'}')
-		{
-			escaped += '\\';
-			escaped += static_cast<char>(c);
-		}
-		else if (c == L'\t')
-		{
-			escaped += "\\tab ";
-		}
-		else if (c == L'\n')
-		{
-			escaped += "\\line ";
-		}
-		else if (c >= 0x20 && c < 0x80)
-		{
-			escaped += static_cast<char>(c);
-		}
-		else if (c >= 0x80)
-		{
-			escaped += std::format("\\u{}?", static_cast<short>(c));
-		}
-	}
-
-	return escaped;
-}
 
 std::wstring DecodeEntity(std::string_view entity)
 {
@@ -199,16 +168,10 @@ public:
 		md_parse(content.c_str(), static_cast<MD_SIZE>(content.size()), &parser, this);
 		CloseParagraph();
 
-		auto getColor = [](COLORREF color)
-		{
-			return std::format("\\red{}\\green{}\\blue{};", GetRValue(color), GetGValue(color),
-				GetBValue(color));
-		};
-
 		return std::format("{{\\rtf1\\ansi\\deff0\\uc1{{\\fonttbl{{\\f0 {};}}{{\\f1\\fmodern "
 						   "Consolas;}}}}{{\\colortbl;{}{}}}\n",
-				   EscapeForRtf(m_style.fontName), getColor(m_style.textColor),
-				   getColor(m_style.linkColor))
+				   EscapeForRtf(m_style.fontName), GetRtfColor(m_style.textColor),
+				   GetRtfColor(m_style.linkColor))
 			+ m_rtf + "}";
 	}
 

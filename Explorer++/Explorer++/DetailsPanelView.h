@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "Git/GitRepository.h"
 #include "ViewBase.h"
 #include "../Helper/WeakPtr.h"
 #include "../Helper/WeakPtrFactory.h"
@@ -32,6 +33,12 @@ public:
 	void SetPreviewFile(const std::wstring &path);
 
 	void ShowMessage(const std::wstring &title, const std::wstring &text);
+
+	// Shows the changes in a file in the same place as a message.
+	void ShowChanges(const std::wstring &title, const std::vector<Git::ChangedLine> &changes);
+
+	// Should be called once the colors of the controls have been updated.
+	void OnThemeChanged();
 
 	void SetFont(const LOGFONT &font);
 	void SetPreviewClickedCallback(std::function<void(const std::wstring &path)> callback);
@@ -89,6 +96,11 @@ private:
 	static Preview ReadPreview(const std::wstring &path, SIZE size);
 	void ClearPreview();
 	void ShowPreviewText();
+	void ShowChangesText();
+	void ShowFormattedText();
+	void SetRtf(HWND control, const std::string &rtf);
+	int GetFontSize(HWND control) const;
+	bool IsDark() const;
 
 	const Runtime *const m_runtime;
 	const ThemeManager *const m_themeManager;
@@ -108,6 +120,9 @@ private:
 
 	std::wstring m_messageTitle;
 	bool m_hasMessage = false;
+
+	// Empty if the message is only text.
+	std::vector<Git::ChangedLine> m_changes;
 	HWND m_messageControl;
 	HWND m_copyButton;
 	HWND m_closeButton;

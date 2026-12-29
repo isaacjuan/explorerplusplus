@@ -306,9 +306,27 @@ bool IsInCloudFolder(const std::wstring &folder)
 		|| hr == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
 }
 
-struct ChangesText
+// Git doesn't know the encoding of a file. Text that isn't valid UTF-8 is most likely in the encoding
+// that's used by older programs on this machine.
+std::wstring DecodeLine(const std::string &text)
 {
-	std::string text;
+	auto size = static_cast<int>(text.size());
+
+	if (size == 0 || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), size, nullptr, 0) > 0)
+	{
+		return Utf8ToWide(text);
+	}
+
+	std::wstring decoded(MultiByteToWideChar(CP_ACP, 0, text.data(), size, nullptr, 0), L'\0');
+	MultiByteToWideChar(CP_ACP, 0, text.data(), size, decoded.data(),
+		static_cast<int>(decoded.size()));
+	return decoded;
+}
+
+struct ChangesReader
+{
+	std::vector<ChangedLine> lines;
+	size_t size = 0;
 	std::string path;
 	bool showPaths = false;
 	std::stop_token stopToken;
@@ -317,9 +335,9 @@ struct ChangesText
 int AddChangesLine(const git_diff_delta *delta, const git_diff_hunk *, const git_diff_line *line,
 	void *payload)
 {
-	auto &changes = *static_cast<ChangesText *>(payload);
+	auto &changes = *static_cast<ChangesReader *>(payload);
 
-	if (changes.stopToken.stop_requested() || changes.text.size() >= MAX_CHANGES_SIZE)
+	if (changes.stopToken.stop_requested() || changes.size >= MAX_CHANGES_SIZE)
 	{
 		return GIT_EUSER;
 	}
@@ -329,8 +347,16 @@ int AddChangesLine(const git_diff_delta *delta, const git_diff_hunk *, const git
 	if (changes.showPaths && changes.path != path)
 	{
 		changes.path = path;
-		changes.text += std::format("{}=== {} ===\n", changes.text.empty() ? "" : "\n", path);
+
+		if (!changes.lines.empty())
+		{
+			changes.lines.push_back({ ChangedLineType::Message, L"" });
+		}
+
+		changes.lines.push_back({ ChangedLineType::File, Utf8ToWide(path) });
 	}
+
+	ChangedLine changedLine;
 
 	switch (line->origin)
 	{
@@ -339,19 +365,56 @@ int AddChangesLine(const git_diff_delta *delta, const git_diff_hunk *, const git
 		return 0;
 
 	case GIT_DIFF_LINE_BINARY:
-		changes.text += "This is a binary or very large file, so its content isn't compared.\n";
+		changes.lines.push_back({ ChangedLineType::Message,
+			L"This is a binary or very large file, so its content isn't compared." });
 		return 0;
 
+	case GIT_DIFF_LINE_HUNK_HDR:
+		changedLine.type = ChangedLineType::Section;
+		break;
+
 	case GIT_DIFF_LINE_CONTEXT:
+		changedLine.type = ChangedLineType::Unchanged;
+		break;
+
 	case GIT_DIFF_LINE_ADDITION:
+		changedLine.type = ChangedLineType::Added;
+		break;
+
 	case GIT_DIFF_LINE_DELETION:
-		changes.text += line->origin;
-		changes.text += ' ';
+		changedLine.type = ChangedLineType::Deleted;
+		break;
+
+	default:
+		// There's no line break at the end of the file.
+		changedLine.type = ChangedLineType::Message;
 		break;
 	}
 
+	if (changedLine.type != ChangedLineType::Section && changedLine.type != ChangedLineType::Message)
+	{
+		// This is -1 if the line doesn't exist in that version.
+		changedLine.oldNumber = (std::max)(line->old_lineno, 0);
+		changedLine.newNumber = (std::max)(line->new_lineno, 0);
+	}
+
 	// A single line can be larger than the limit.
-	changes.text.append(line->content, (std::min)(line->content_len, MAX_CHANGES_SIZE));
+	std::string text(line->content, (std::min)(line->content_len, MAX_CHANGES_SIZE));
+	auto isLineBreak = [](char c) { return c == '\r' || c == '\n'; };
+
+	while (!text.empty() && isLineBreak(text.back()))
+	{
+		text.pop_back();
+	}
+
+	while (!text.empty() && isLineBreak(text.front()))
+	{
+		text.erase(0, 1);
+	}
+
+	changes.size += text.size() + 1;
+	changedLine.text = DecodeLine(text);
+	changes.lines.push_back(std::move(changedLine));
 	return 0;
 }
 
@@ -434,14 +497,14 @@ std::optional<RepositoryStatus> ReadStatus(const std::wstring &folder,
 	return status;
 }
 
-std::wstring ReadChanges(const std::wstring &root, const std::wstring &path,
+std::vector<ChangedLine> ReadChanges(const std::wstring &root, const std::wstring &path,
 	std::stop_token stopToken)
 {
 	RepositoryPtr repository;
 
 	if (OpenRepository(repository, root, GIT_REPOSITORY_OPEN_NO_SEARCH) != 0)
 	{
-		return GetLastGitError();
+		return { { ChangedLineType::Message, GetLastGitError() } };
 	}
 
 	auto gitPath = WideToUtf8(path);
@@ -466,30 +529,31 @@ std::wstring ReadChanges(const std::wstring &root, const std::wstring &path,
 			   })
 			!= 0)
 	{
-		return GetLastGitError();
+		return { { ChangedLineType::Message, GetLastGitError() } };
 	}
 
-	ChangesText changes;
+	ChangesReader changes;
 	changes.showPaths = git_diff_num_deltas(diff.get()) > 1;
 	changes.stopToken = stopToken;
 	int result = git_diff_print(diff.get(), GIT_DIFF_FORMAT_PATCH, AddChangesLine, &changes);
 
 	if (result != 0 && result != GIT_EUSER)
 	{
-		return GetLastGitError();
+		return { { ChangedLineType::Message, GetLastGitError() } };
 	}
 
-	if (changes.text.empty())
+	if (changes.lines.empty())
 	{
-		return L"There are no changes in the content.";
+		return { { ChangedLineType::Message, L"There are no changes in the content." } };
 	}
 
 	if (result == GIT_EUSER)
 	{
-		changes.text += "\n(The rest of the changes isn't shown.)\n";
+		changes.lines.push_back(
+			{ ChangedLineType::Message, L"(The rest of the changes isn't shown.)" });
 	}
 
-	return Utf8ToWide(changes.text);
+	return std::move(changes.lines);
 }
 
 }

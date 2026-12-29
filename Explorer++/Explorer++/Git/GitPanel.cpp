@@ -143,7 +143,7 @@ concurrencpp::null_result GitPanel::ShowChangesAsync(WeakPtr<GitPanel> weakSelf,
 
 	if (weakSelf && !stopToken.stop_requested())
 	{
-		weakSelf->m_browser->GetView()->ShowMessageInPanel(L"Changes: " + path, changes);
+		weakSelf->m_browser->GetView()->ShowChangesInPanel(L"Changes: " + path, changes);
 	}
 }
 

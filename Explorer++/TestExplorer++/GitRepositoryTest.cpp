@@ -9,12 +9,14 @@
 #include "ScopedTestDir.h"
 #include "../Helper/StringHelper.h"
 #include <git2.h>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 
 using namespace Git;
+using namespace testing;
 
 // Each test uses a real repository in a temporary folder.
 class GitRepositoryTest : public testing::Test
@@ -123,7 +125,10 @@ TEST_F(GitRepositoryTest, NoCommits)
 	EXPECT_EQ(status.files,
 		(std::vector<ChangedFile>{ { L"new.txt", ChangeType::Untracked, false, true },
 			{ L"staged.txt", ChangeType::Added, true, false } }));
-	EXPECT_EQ(ReadChanges(m_root.wstring(), L"staged.txt", {}).substr(0, 2), L"@@");
+	EXPECT_EQ(ReadChanges(m_root.wstring(), L"staged.txt", {}),
+		(std::vector<ChangedLine>{ { ChangedLineType::Section, L"@@ -0,0 +1 @@" },
+			{ ChangedLineType::Added, L"a", 0, 1 },
+			{ ChangedLineType::Message, L"\\ No newline at end of file" } }));
 }
 
 TEST_F(GitRepositoryTest, Changes)
@@ -163,21 +168,40 @@ TEST_F(GitRepositoryTest, Changes)
 
 	auto root = m_root.wstring();
 	auto changes = ReadChanges(root, L"modified.txt", {});
-	EXPECT_NE(changes.find(L"  one\n- two\n+ three\n"), std::wstring::npos) << WideToUtf8(changes);
+	EXPECT_EQ(changes,
+		(std::vector<ChangedLine>{ { ChangedLineType::Section, L"@@ -1,2 +1,2 @@" },
+			{ ChangedLineType::Unchanged, L"one", 1, 1 }, { ChangedLineType::Deleted, L"two", 2, 0 },
+			{ ChangedLineType::Added, L"three", 0, 2 } }));
 
 	// This is relative to the last commit, so what was staged in between isn't shown.
 	changes = ReadChanges(root, L"partly.txt", {});
-	EXPECT_NE(changes.find(L"- two\n+ four\n"), std::wstring::npos) << WideToUtf8(changes);
-	EXPECT_EQ(changes.find(L"three"), std::wstring::npos);
+	EXPECT_THAT(changes, Contains(ChangedLine{ ChangedLineType::Added, L"four", 0, 2 }));
+	EXPECT_THAT(changes, Not(Contains(Field(&ChangedLine::text, L"three"))));
 
 	changes = ReadChanges(root, L"sub\\file \u00e9.txt", {});
-	EXPECT_NE(changes.find(L"- one\n+ two\n"), std::wstring::npos) << WideToUtf8(changes);
+	EXPECT_THAT(changes, Contains(ChangedLine{ ChangedLineType::Added, L"two", 0, 1 }));
 
 	changes = ReadChanges(root, L"folder\\", {});
-	EXPECT_NE(changes.find(L"=== folder/a.txt ==="), std::wstring::npos) << WideToUtf8(changes);
-	EXPECT_NE(changes.find(L"+ b\n"), std::wstring::npos);
+	EXPECT_THAT(changes, Contains(ChangedLine{ ChangedLineType::File, L"folder/a.txt" }));
+	EXPECT_THAT(changes, Contains(ChangedLine{ ChangedLineType::Added, L"b", 0, 1 }));
 
-	EXPECT_EQ(ReadChanges(root, L"same.txt", {}), L"There are no changes in the content.");
+	EXPECT_THAT(ReadChanges(root, L"same.txt", {}),
+		ElementsAre(
+			ChangedLine{ ChangedLineType::Message, L"There are no changes in the content." }));
+}
+
+TEST_F(GitRepositoryTest, ChangesEncoding)
+{
+	Write(L"utf8.txt", "M\xC3\xA4rz\r\n");
+	Write(L"ansi.txt", "M\xE4rz\r\n");
+
+	wchar_t expected[2] = {};
+	MultiByteToWideChar(CP_ACP, 0, "\xE4", 1, expected, 1);
+
+	EXPECT_THAT(ReadChanges(m_root.wstring(), L"utf8.txt", {}),
+		Contains(ChangedLine{ ChangedLineType::Added, L"M\u00e4rz", 0, 1 }));
+	EXPECT_THAT(ReadChanges(m_root.wstring(), L"ansi.txt", {}),
+		Contains(ChangedLine{ ChangedLineType::Added, L"M" + std::wstring(expected) + L"rz", 0, 1 }));
 }
 
 TEST_F(GitRepositoryTest, LargeAndBinaryChanges)
@@ -192,12 +216,13 @@ TEST_F(GitRepositoryTest, LargeAndBinaryChanges)
 	Write(L"binary.bin", std::string("a\0b", 3));
 
 	auto changes = ReadChanges(m_root.wstring(), L"long.txt", {});
-	EXPECT_LT(changes.size(), 250u * 1024);
-	EXPECT_NE(changes.find(L"The rest of the changes isn't shown"), std::wstring::npos);
+	EXPECT_LT(changes.size(), 20'000u);
+	EXPECT_THAT(changes.back().text, HasSubstr(L"The rest of the changes isn't shown"));
 
 	for (const wchar_t *name : { L"huge.txt", L"binary.bin" })
 	{
-		EXPECT_TRUE(ReadChanges(m_root.wstring(), name, {}).starts_with(L"This is a binary"));
+		EXPECT_THAT(ReadChanges(m_root.wstring(), name, {}),
+			ElementsAre(Field(&ChangedLine::text, StartsWith(L"This is a binary"))));
 	}
 }
 

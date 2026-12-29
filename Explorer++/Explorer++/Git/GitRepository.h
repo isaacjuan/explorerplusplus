@@ -39,6 +39,34 @@ struct ChangedFile
 	bool operator==(const ChangedFile &) const = default;
 };
 
+enum class ChangedLineType
+{
+	Unchanged,
+	Added,
+	Deleted,
+
+	// The start of a part of the file that has changes (@@ ... @@).
+	Section,
+
+	// The name of a file, if there are several.
+	File,
+
+	// Information or an error, rather than a part of the file.
+	Message
+};
+
+struct ChangedLine
+{
+	ChangedLineType type = ChangedLineType::Unchanged;
+	std::wstring text;
+
+	// The number of the line in the last commit and in the current file. 0 if it doesn't exist there.
+	int oldNumber = 0;
+	int newNumber = 0;
+
+	bool operator==(const ChangedLine &) const = default;
+};
+
 struct RepositoryStatus
 {
 	// Doesn't end with a backslash.
@@ -74,9 +102,9 @@ struct RepositoryStatus
 std::optional<RepositoryStatus> ReadStatus(const std::wstring &folder,
 	const std::set<std::wstring> &slowRootsToCheck, std::stop_token stopToken);
 
-// Returns the differences between the last commit and the current state of a file or folder, as text.
-// The path is relative to the root. If something goes wrong, the error message is returned.
-std::wstring ReadChanges(const std::wstring &root, const std::wstring &path,
+// Returns the differences between the last commit and the current state of a file or folder. The path
+// is relative to the root. If something goes wrong, the error message is returned.
+std::vector<ChangedLine> ReadChanges(const std::wstring &root, const std::wstring &path,
 	std::stop_token stopToken);
 
 // Whether files in this folder are in cloud storage or on a network drive.

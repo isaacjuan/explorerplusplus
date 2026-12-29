@@ -291,6 +291,26 @@ bool DisplayWindowView::ShowMessage(const std::wstring &title, const std::wstrin
 	return true;
 }
 
+bool DisplayWindowView::ShowChanges(const std::wstring &title,
+	const std::vector<Git::ChangedLine> &changes)
+{
+	if (!m_config->showDisplayWindow.get() || !IsDetailsPanelVisible())
+	{
+		return false;
+	}
+
+	m_detailsPanel->ShowChanges(title, changes);
+	return true;
+}
+
+void DisplayWindowView::OnThemeChanged()
+{
+	if (m_detailsPanel)
+	{
+		m_detailsPanel->OnThemeChanged();
+	}
+}
+
 bool DisplayWindowView::IsDetailsPanelVisible() const
 {
 	return m_detailsPanel && m_config->displayWindowVertical.get();

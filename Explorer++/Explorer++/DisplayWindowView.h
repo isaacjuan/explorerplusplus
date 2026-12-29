@@ -46,6 +46,9 @@ public:
 	// Shows a message in the details panel. Returns false if the panel isn't visible, which is the case
 	// when the display window is hidden, or docked to the bottom.
 	bool ShowMessage(const std::wstring &title, const std::wstring &text);
+	bool ShowChanges(const std::wstring &title, const std::vector<Git::ChangedLine> &changes);
+
+	void OnThemeChanged();
 
 	void SetResizeRequestedCallback(ResizeRequestedCallback callback);
 

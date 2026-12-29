@@ -4,13 +4,16 @@
 
 #include "stdafx.h"
 #include "DetailsPanelView.h"
+#include "Git/ChangesRenderer.h"
 #include "MarkdownRenderer.h"
 #include "Plugins/TextExtractor.h"
 #include "Runtime.h"
 #include "RuntimeHelper.h"
 #include "ThemeManager.h"
+#include "../Helper/BulkClipboardWriter.h"
 #include "../Helper/DpiCompatibility.h"
 #include "../Helper/StringHelper.h"
+#include "../Helper/SystemClipboardStore.h"
 #include "../Helper/WindowHelper.h"
 #include "../Helper/WindowSubclass.h"
 #include <wil/com.h>
@@ -165,7 +168,13 @@ LRESULT DetailsPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
 
 void DetailsPanelView::OnCommand(WORD id)
 {
-	if (id == COPY_BUTTON_ID)
+	if (id == COPY_BUTTON_ID && !m_changes.empty())
+	{
+		SystemClipboardStore clipboardStore;
+		BulkClipboardWriter clipboardWriter(&clipboardStore);
+		clipboardWriter.WriteText(Git::GetChangesAsText(m_changes));
+	}
+	else if (id == COPY_BUTTON_ID)
 	{
 		CHARRANGE all = { 0, -1 };
 		SendMessage(m_messageControl, EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&all));
@@ -174,6 +183,7 @@ void DetailsPanelView::OnCommand(WORD id)
 	else if (id == CLOSE_BUTTON_ID)
 	{
 		m_hasMessage = false;
+		m_changes.clear();
 		UpdateLayout();
 	}
 }
@@ -207,12 +217,26 @@ void DetailsPanelView::UpdateFonts()
 	}
 
 	// Changing the font of the control removes the formatting.
+	ShowFormattedText();
+	UpdateLayout();
+}
+
+void DetailsPanelView::OnThemeChanged()
+{
+	ShowFormattedText();
+}
+
+void DetailsPanelView::ShowFormattedText()
+{
 	if (m_preview.isMarkdown)
 	{
 		ShowPreviewText();
 	}
 
-	UpdateLayout();
+	if (!m_changes.empty())
+	{
+		ShowChangesText();
+	}
 }
 
 void DetailsPanelView::SetPreviewClickedCallback(
@@ -243,8 +267,61 @@ void DetailsPanelView::ShowMessage(const std::wstring &title, const std::wstring
 {
 	m_messageTitle = title;
 	m_hasMessage = true;
+	m_changes.clear();
+	SetRtf(m_messageControl, "");
 	SetControlText(m_messageControl, text);
 	UpdateLayout();
+}
+
+void DetailsPanelView::ShowChanges(const std::wstring &title,
+	const std::vector<Git::ChangedLine> &changes)
+{
+	m_messageTitle = title;
+	m_hasMessage = true;
+	m_changes = changes;
+	ShowChangesText();
+	UpdateLayout();
+}
+
+void DetailsPanelView::ShowChangesText()
+{
+	bool isDark = IsDark();
+	SetRtf(m_messageControl,
+		Git::RenderChangesAsRtf(m_changes,
+			{ .fontSize = GetFontSize(m_messageControl),
+				.textColor = m_themeManager->GetCurrentColorProvider()->GetTextColor(),
+				.addedColor = isDark ? RGB(110, 205, 120) : RGB(20, 115, 45),
+				.deletedColor = isDark ? RGB(255, 125, 115) : RGB(200, 30, 40),
+				.sectionColor = isDark ? RGB(100, 180, 255) : RGB(0, 95, 184),
+				.lineNumberColor = isDark ? RGB(150, 150, 150) : RGB(110, 110, 110) }));
+}
+
+// Replaces the text of a control. If there's no RTF, the control is empty afterwards and has its default
+// formatting. Otherwise, the formatting of the previous text would be applied to new text.
+void DetailsPanelView::SetRtf(HWND control, const std::string &rtf)
+{
+	SETTEXTEX options = { ST_DEFAULT, CP_ACP };
+	SendMessage(control, EM_SETTEXTEX, reinterpret_cast<WPARAM>(&options),
+		reinterpret_cast<LPARAM>(rtf.empty() ? "{\\rtf1\\pard\\plain}" : rtf.c_str()));
+
+	if (rtf.empty())
+	{
+		SetWindowFont(control, m_font.get(), FALSE);
+	}
+}
+
+// Returns the size in twips.
+int DetailsPanelView::GetFontSize(HWND control) const
+{
+	CHARFORMAT2 format = {};
+	format.cbSize = sizeof(format);
+	SendMessage(control, EM_GETCHARFORMAT, SCF_DEFAULT, reinterpret_cast<LPARAM>(&format));
+	return format.yHeight;
+}
+
+bool DetailsPanelView::IsDark() const
+{
+	return GetGValue(m_themeManager->GetCurrentColorProvider()->GetTextColor()) > 128;
 }
 
 void DetailsPanelView::SetPreviewFile(const std::wstring &path)
@@ -303,11 +380,7 @@ concurrencpp::null_result DetailsPanelView::LoadPreviewAsync(WeakPtr<DetailsPane
 
 void DetailsPanelView::ShowPreviewText()
 {
-	// The formatting of the previous text would otherwise be applied to the new text.
-	SETTEXTEX options = { ST_DEFAULT, CP_ACP };
-	SendMessage(m_previewControl, EM_SETTEXTEX, reinterpret_cast<WPARAM>(&options),
-		reinterpret_cast<LPARAM>("{\\rtf1\\pard\\plain}"));
-	SetWindowFont(m_previewControl, m_font.get(), FALSE);
+	SetRtf(m_previewControl, "");
 
 	if (!m_preview.isMarkdown)
 	{
@@ -325,18 +398,14 @@ void DetailsPanelView::ShowPreviewText()
 	int width = m_previewTextWidth - Scale(20) - GetSystemMetrics(SM_CXVSCROLL) - Scale(4);
 
 	// A link has to be readable on a light as well as on a dark background.
-	COLORREF textColor = m_themeManager->GetCurrentColorProvider()->GetTextColor();
-	bool isDark = GetGValue(textColor) > 128;
-
 	auto rtf = RenderMarkdownAsRtf(WideToUtf8(m_preview.text),
 		{ .fontName = format.szFaceName,
 			.fontSize = format.yHeight,
-			.textColor = textColor,
-			.linkColor = isDark ? RGB(100, 180, 255) : RGB(0, 95, 184),
+			.textColor = m_themeManager->GetCurrentColorProvider()->GetTextColor(),
+			.linkColor = IsDark() ? RGB(100, 180, 255) : RGB(0, 95, 184),
 			.width = MulDiv(width, 1440,
 				DpiCompatibility::GetInstance().GetDpiForWindow(GetHWND())) });
-	SendMessage(m_previewControl, EM_SETTEXTEX, reinterpret_cast<WPARAM>(&options),
-		reinterpret_cast<LPARAM>(rtf.c_str()));
+	SetRtf(m_previewControl, rtf);
 }
 
 DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path, SIZE size)
