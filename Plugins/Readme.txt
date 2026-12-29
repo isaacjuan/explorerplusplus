@@ -92,7 +92,8 @@ The AI endpoint (base URL, e.g. http://127.0.0.1:8080/v1), model and optional AP
 configured in Tools -> Options -> AI. The Preset drop-down can fill in the endpoint and model
 for DeepSeek (cloud: https://api.deepseek.com, deepseek-chat) or Ollama (local:
 http://127.0.0.1:11434/v1, qwen4:35b-a3b), or you can enter your own values ("Custom").
-When an API key is set it is sent as "Authorization: Bearer <key>". The key is stored in plain
+A remote endpoint must use https. Plain http is only allowed for this machine (127.0.0.1, ::1 or
+localhost). When an API key is set it is sent as "Authorization: Bearer <key>". The key is stored in plain
 text in the Explorer++ configuration.
 
 The manifest's "std_libs_required" list controls which Lua standard libraries are opened

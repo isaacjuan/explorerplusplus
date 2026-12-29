@@ -29,7 +29,8 @@ struct AiChatResult
 
 // Builds the chat completions URL from an OpenAI-compatible base URL (e.g.
 // "http://127.0.0.1:8080/v1" -> "http://127.0.0.1:8080/v1/chat/completions"). Returns an empty string
-// if the base URL is empty. A missing scheme is assumed to be "http".
+// if the base URL is empty. A missing scheme is assumed to be "http" for this machine and "https" for
+// any other.
 std::string BuildChatCompletionsUrl(const std::wstring &baseUrl);
 
 // Serialises a chat completions request body (model, messages, stream = false).
@@ -59,6 +60,10 @@ AiEmbedResult ParseEmbedResponseBody(long statusCode, const std::string &body,
 
 // Returns true if the host in the URL is this machine.
 bool IsLocalUrl(const std::string &url);
+
+// Returns true if requests can be sent to this URL. They hold the API key and the content of files, so
+// they have to be encrypted (https), unless they don't leave this machine.
+bool IsSecureUrl(const std::string &url);
 
 // Returns true if text sent to this endpoint and model stays on this machine. Note that Ollama
 // forwards requests for its "cloud" models to a remote server, even though the endpoint is local.

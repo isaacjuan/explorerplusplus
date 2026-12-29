@@ -135,7 +135,7 @@ std::string BuildUrl(const std::wstring &baseUrl, const std::wstring &suffix)
 	if (!boost::algorithm::istarts_with(url, L"http://")
 		&& !boost::algorithm::istarts_with(url, L"https://"))
 	{
-		url = L"http://" + url;
+		url = (IsLocalUrl("http://" + WideToUtf8(url)) ? L"http://" : L"https://") + url;
 	}
 
 	if (!boost::algorithm::iends_with(url, suffix))
@@ -315,6 +315,11 @@ bool IsLocalUrl(const std::string &url)
 		|| boost::algorithm::iequals(host, "localhost");
 }
 
+bool IsSecureUrl(const std::string &url)
+{
+	return boost::algorithm::istarts_with(url, "https://") || IsLocalUrl(url);
+}
+
 bool IsLocalAi(const std::wstring &baseUrl, const std::wstring &model)
 {
 	return IsLocalUrl(BuildChatCompletionsUrl(baseUrl))
@@ -374,6 +379,17 @@ void AiClient::Chat(std::vector<AiMessage> messages, ChatCallback callback)
 		if (callback)
 		{
 			callback(MakeError("AI endpoint is not a valid URL."));
+		}
+
+		return;
+	}
+
+	if (!IsSecureUrl(url))
+	{
+		if (callback)
+		{
+			callback(MakeError("Remote AI endpoints must use https. Change the endpoint in Tools -> "
+							   "Options -> AI."));
 		}
 
 		return;
@@ -459,7 +475,7 @@ void AiClient::Embed(std::vector<std::string> texts, const std::wstring &endpoin
 	{
 		error = "AI endpoint is not configured. Set it in Tools -> Options -> AI.";
 	}
-	else if (!boost::algorithm::istarts_with(url, "https://") && !IsLocalUrl(url))
+	else if (!IsSecureUrl(url))
 	{
 		error = "Remote embedding endpoints must use https.";
 	}

@@ -143,6 +143,38 @@ TEST(AiClientTest, IsLocalUrl)
 	EXPECT_FALSE(IsLocalUrl(""));
 }
 
+TEST(AiClientTest, IsSecureUrl)
+{
+	EXPECT_TRUE(IsSecureUrl("https://api.example.com/v1"));
+	EXPECT_TRUE(IsSecureUrl("HTTPS://api.example.com/v1"));
+	EXPECT_TRUE(IsSecureUrl("http://127.0.0.1:11434/v1"));
+	EXPECT_FALSE(IsSecureUrl("http://api.example.com/v1"));
+	EXPECT_FALSE(IsSecureUrl("http://192.168.1.10:11434/v1"));
+	EXPECT_FALSE(IsSecureUrl("http://localhost@example.com"));
+	EXPECT_FALSE(IsSecureUrl("ftp://example.com"));
+	EXPECT_FALSE(IsSecureUrl(""));
+}
+
+TEST(AiClientTest, MissingScheme)
+{
+	EXPECT_EQ(BuildChatCompletionsUrl(L"api.example.com/v1"),
+		"https://api.example.com/v1/chat/completions");
+	EXPECT_EQ(BuildChatCompletionsUrl(L"localhost:11434/v1"),
+		"http://localhost:11434/v1/chat/completions");
+}
+
+TEST(AiClientTest, ChatRejectsUnencryptedRemoteEndpoint)
+{
+	Config config;
+	config.aiEndpoint = L"http://example.com/v1";
+	config.aiModel = L"model";
+	AiClient client(&config, nullptr);
+	std::optional<std::string> error;
+	client.Chat({ { "user", "text" } }, [&error](AiChatResult result) { error = result.error; });
+	ASSERT_TRUE(error);
+	EXPECT_TRUE(error->starts_with("Remote AI endpoints must use https."));
+}
+
 TEST(AiClientTest, IsLocalAi)
 {
 	EXPECT_TRUE(IsLocalAi(L"http://127.0.0.1:11434/v1", L"qwen3:8b"));
