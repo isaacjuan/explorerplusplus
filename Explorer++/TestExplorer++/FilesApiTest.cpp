@@ -120,6 +120,15 @@ TEST_F(FilesApiTest, HashFile)
 	EXPECT_NE(HashFile(longer, 1000, {}), expected);
 	EXPECT_EQ(HashFile(path + L"missing", 1000, {}), std::nullopt);
 
+	// These need several reads and an empty one, respectively.
+	auto large = CreateFileIn(m_testDir.GetPath(), L"c.txt", std::string(3'000'000, 'a')).wstring();
+	auto larger = CreateFileIn(m_testDir.GetPath(), L"d.txt", std::string(3'000'001, 'a')).wstring();
+	EXPECT_NE(HashFile(large, UINT64_MAX, {}), HashFile(larger, UINT64_MAX, {}));
+	EXPECT_EQ(HashFile(large, UINT64_MAX, {}), HashFile(larger, 3'000'000, {}));
+	auto empty = CreateFileIn(m_testDir.GetPath(), L"e.txt", "").wstring();
+	EXPECT_EQ(HashFile(empty, 1000, {}),
+		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+
 	std::stop_source stopSource;
 	stopSource.request_stop();
 	EXPECT_EQ(HashFile(path, 1000, stopSource.get_token()), std::nullopt);

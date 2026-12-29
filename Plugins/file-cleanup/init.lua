@@ -260,7 +260,15 @@ local function duplicatesCommand()
     hashItems(flatten(sameSize), PREFIX_BYTES, function()
       local candidates = flatten(groupBy(flatten(sameSize), hashKey))
 
-      hashItems(candidates, WHOLE_FILE, function()
+      -- The smaller files have already been read completely.
+      local unfinished = {}
+      for _, item in ipairs(candidates) do
+        if item.size > PREFIX_BYTES then
+          unfinished[#unfinished + 1] = item
+        end
+      end
+
+      hashItems(unfinished, WHOLE_FILE, function()
         running = false
 
         -- One file of each group is kept, and isn't listed. That way, it's impossible to remove

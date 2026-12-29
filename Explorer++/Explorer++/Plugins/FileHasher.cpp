@@ -36,7 +36,19 @@ std::optional<std::string> Plugins::HashFile(const std::wstring &path, uint64_t 
 		return std::nullopt;
 	}
 
-	std::vector<UCHAR> buffer(1024 * 1024);
+	LARGE_INTEGER fileSize;
+
+	if (!GetFileSizeEx(file.get(), &fileSize))
+	{
+		return std::nullopt;
+	}
+
+	// Clearing a large buffer takes longer than hashing a small file, so the buffer is only as large
+	// as it needs to be. If the file grows in the meantime, it's simply read in more steps.
+	constexpr uint64_t MAX_BUFFER_SIZE = 1024 * 1024;
+	auto bytesExpected = (std::min)(maxBytes, static_cast<uint64_t>(fileSize.QuadPart));
+	std::vector<UCHAR> buffer(
+		static_cast<size_t>(std::clamp<uint64_t>(bytesExpected, 1, MAX_BUFFER_SIZE)));
 	uint64_t remaining = maxBytes;
 
 	while (remaining > 0)
