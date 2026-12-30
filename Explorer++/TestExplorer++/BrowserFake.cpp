@@ -4,6 +4,7 @@
 
 #include "pch.h"
 #include "BrowserFake.h"
+#include "Ssh/SshConnection.h"
 #include "AppServices.h"
 #include "BrowserList.h"
 #include "Config.h"
@@ -209,6 +210,13 @@ WindowStorageData BrowserFake::GetStorageData() const
 		.showState = NativeShowStateToShowState(placement.showCmd),
 		.tabs = tabBar->GetStorageData(),
 		.selectedTab = tabBar->GetSelectedTabIndex() };
+}
+
+void BrowserFake::OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connection,
+	const std::wstring &name)
+{
+	UNREFERENCED_PARAMETER(connection);
+	UNREFERENCED_PARAMETER(name);
 }
 
 void BrowserFake::TryClose()

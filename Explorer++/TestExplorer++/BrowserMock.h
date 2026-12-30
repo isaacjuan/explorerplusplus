@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "Ssh/SshConnection.h"
+
 #include "Browser.h"
 #include "BrowserViewFake.h"
 #include "RebarBandStorageData.h"
@@ -37,6 +39,8 @@ public:
 	MOCK_METHOD(ShellBrowser *, GetActiveShellBrowser, (), (override));
 	MOCK_METHOD(const ShellBrowser *, GetActiveShellBrowser, (), (const, override));
 	MOCK_METHOD(WindowStorageData, GetStorageData, (), (const, override));
+	MOCK_METHOD(void, OpenRemoteTerminal,
+		(std::unique_ptr<Ssh::Connection> connection, const std::wstring &name), (override));
 	MOCK_METHOD(void, TryClose, (), (override));
 	MOCK_METHOD(void, Close, (), (override));
 

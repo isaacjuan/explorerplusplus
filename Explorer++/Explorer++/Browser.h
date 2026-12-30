@@ -9,11 +9,16 @@
 #include "../Helper/MenuHelpTextHost.h"
 #include <boost/signals2.hpp>
 #include <shtypes.h>
+#include <memory>
 #include <string>
 
 class BrowserCommandController;
 class BrowserPane;
 class BrowserView;
+namespace Ssh
+{
+class Connection;
+}
 struct PreservedTab;
 class ShellBrowser;
 class Tab;
@@ -90,6 +95,10 @@ public:
 	virtual const ShellBrowser *GetActiveShellBrowser() const = 0;
 
 	virtual WindowStorageData GetStorageData() const = 0;
+
+	// Shows a terminal on a server the user is signed in to.
+	virtual void OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connection,
+		const std::wstring &name) = 0;
 
 	virtual void TryClose() = 0;
 	virtual void Close() = 0;

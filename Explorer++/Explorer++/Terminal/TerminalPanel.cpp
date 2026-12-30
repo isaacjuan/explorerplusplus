@@ -16,6 +16,8 @@
 #include "../TabEvents.h"
 #include "ElevatedTerminalSession.h"
 #include "PseudoConsoleSession.h"
+#include "Ssh/SshConnection.h"
+#include "SshTerminalSession.h"
 #include "TerminalDirectorySync.h"
 #include "TerminalOutputFilter.h"
 #include "../../Helper/ProcessHelper.h"
@@ -169,6 +171,7 @@ void TerminalPanel::OnBrowserStateChanged()
 	{
 		// This closes the shells.
 		m_terminals.clear();
+		m_remoteConnection.reset();
 	}
 	else
 	{
@@ -244,12 +247,37 @@ void TerminalPanel::OnShellSelected(TerminalShell shell)
 {
 	m_shell = shell;
 
-	if (shell != TerminalShell::PowerShellAdministrator)
+	if (shell != TerminalShell::PowerShellAdministrator && shell != TerminalShell::Ssh)
 	{
 		m_config->terminalShell = shell;
 	}
 
 	ShowActiveTerminal();
+
+	if (auto *terminal = GetActiveTerminal())
+	{
+		terminal->control->Focus();
+	}
+}
+
+void TerminalPanel::OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connection,
+	const std::wstring &name)
+{
+	m_terminals.erase(TerminalShell::Ssh);
+	m_remoteConnection = std::move(connection);
+	m_shell = TerminalShell::Ssh;
+	m_view->SetRemoteShell(name);
+	m_view->SelectShell(m_shell);
+
+	if (m_config->showTerminal.get())
+	{
+		ShowActiveTerminal();
+	}
+	else
+	{
+		// This shows the terminal.
+		m_config->showTerminal = true;
+	}
 
 	if (auto *terminal = GetActiveTerminal())
 	{
@@ -375,6 +403,12 @@ void TerminalPanel::StartShell(Terminal *terminal)
 	terminal->canUseKey = false;
 	terminal->output = std::make_shared<OutputBuffer>();
 
+	// The connection can only be used once. Signing in again needs the password.
+	if (terminal->shell == TerminalShell::Ssh && !m_remoteConnection)
+	{
+		return;
+	}
+
 	auto notify = [panel = m_view->GetHWND(), shell = terminal->shell]
 	{ TerminalPanelView::NotifyOutputAvailable(panel, shell); };
 	TerminalSession::Callbacks callbacks = {
@@ -397,6 +431,13 @@ void TerminalPanel::StartShell(Terminal *terminal)
 	};
 	TerminalSession::StartInfo startInfo = { terminal->shell, markerId, GetFolder(),
 		terminal->size };
+
+	if (terminal->shell == TerminalShell::Ssh)
+	{
+		terminal->session = std::make_unique<SshTerminalSession>(std::move(m_remoteConnection),
+			terminal->size, callbacks);
+		return;
+	}
 
 	// If Explorer++ is running as an administrator, the shell will be as well.
 	if (terminal->shell == TerminalShell::PowerShellAdministrator && !IsProcessElevated())
@@ -428,14 +469,17 @@ void TerminalPanel::OnShellExited(Terminal *terminal, const std::wstring &messag
 	terminal->control->ShowOutput(L"\x1b" L"7\x1b[?1049l\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?9001l"
 								  L"\x1b[?25h\r\n\x1b[33m"
 		+ (message.empty() ? L"The shell has been closed." : message)
-		+ L" Press Enter to start it again.\x1b[0m\r\n");
+		+ (terminal->shell == TerminalShell::Ssh
+				? L" Connect again from the Tools menu."
+				: L" Press Enter to start it again.")
+		+ L"\x1b[0m\r\n");
 }
 
 bool TerminalPanel::OnUserInput(Terminal *terminal, WPARAM key)
 {
 	if (!terminal->session)
 	{
-		if (key == VK_RETURN)
+		if (key == VK_RETURN && terminal->shell != TerminalShell::Ssh)
 		{
 			StartShell(terminal);
 			SyncDirectory();
@@ -464,6 +508,12 @@ void TerminalPanel::OnOutputAvailable(TerminalShell shell)
 
 	for (const auto &prompt : result.prompts)
 	{
+		// A server can't change which folder is open.
+		if (shell == TerminalShell::Ssh)
+		{
+			break;
+		}
+
 		terminal->canUseKey = prompt.canUseKey;
 		auto action = terminal->sync.OnPrompt(prompt.directory);
 
@@ -508,7 +558,7 @@ void TerminalPanel::SyncDirectory()
 {
 	auto *terminal = GetActiveTerminal();
 
-	if (!IsVisible() || !terminal || !terminal->session)
+	if (!IsVisible() || !terminal || !terminal->session || terminal->shell == TerminalShell::Ssh)
 	{
 		return;
 	}

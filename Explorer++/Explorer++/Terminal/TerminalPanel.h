@@ -17,6 +17,11 @@ class Browser;
 struct Config;
 class DarkModeManager;
 
+namespace Ssh
+{
+class Connection;
+}
+
 // Manages the terminals of a window. There's one for each shell that has been chosen; switching to
 // another shell doesn't stop the previous one.
 class TerminalPanel : private TerminalPanelViewDelegate, private boost::noncopyable
@@ -24,6 +29,9 @@ class TerminalPanel : private TerminalPanelViewDelegate, private boost::noncopya
 public:
 	TerminalPanel(TerminalPanelView *view, Browser *browser, AppServices *appServices);
 	~TerminalPanel();
+
+	// Shows a terminal on a server. A terminal on another server is closed.
+	void OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connection, const std::wstring &name);
 
 private:
 	struct Terminal;
@@ -58,6 +66,10 @@ private:
 	Config *const m_config;
 	const DarkModeManager *const m_darkModeManager;
 	TerminalShell m_shell;
+
+	// Waiting until the terminal on the server can be started.
+	std::unique_ptr<Ssh::Connection> m_remoteConnection;
+
 	std::map<TerminalShell, std::unique_ptr<Terminal>> m_terminals;
 	std::vector<boost::signals2::scoped_connection> m_connections;
 };

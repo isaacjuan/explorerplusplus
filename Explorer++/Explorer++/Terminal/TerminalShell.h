@@ -14,7 +14,10 @@ enum class TerminalShell
 {
 	PowerShell = 0,
 	PowerShellAdministrator = 1,
-	CommandPrompt = 2
+	CommandPrompt = 2,
+
+	// A shell on a server. This is never saved.
+	Ssh = 3
 };
 
 namespace TerminalShellHelper

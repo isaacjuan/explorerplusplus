@@ -12,12 +12,23 @@
 namespace Ssh
 {
 
+struct ConnectedServer
+{
+	std::unique_ptr<Connection> connection;
+
+	// "user@host".
+	std::wstring name;
+};
+
 // Asks for the address, user and password of a server and connects to it. Connecting is done on
 // another thread.
 class ConnectDialog : public BaseDialog
 {
 public:
-	static ConnectDialog *Create(const ResourceLoader *resourceLoader, HWND parent);
+	// The result is set if the user is signed in when the dialog closes, so it has to exist until
+	// then.
+	static ConnectDialog *Create(const ResourceLoader *resourceLoader, HWND parent,
+		ConnectedServer *result);
 
 protected:
 	INT_PTR OnInitDialog() override;
@@ -31,7 +42,7 @@ private:
 
 	static constexpr UINT WM_APP_CONNECTED = WM_APP + 1;
 
-	ConnectDialog(const ResourceLoader *resourceLoader, HWND parent);
+	ConnectDialog(const ResourceLoader *resourceLoader, HWND parent, ConnectedServer *result);
 	~ConnectDialog();
 
 	void OnConnect();
@@ -42,6 +53,7 @@ private:
 	void SetStatus(const std::wstring &status);
 	void ShowError(const std::wstring &message, int controlId);
 
+	ConnectedServer *const m_result;
 	std::shared_ptr<Attempt> m_attempt;
 };
 

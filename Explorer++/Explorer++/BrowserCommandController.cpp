@@ -808,9 +808,15 @@ void BrowserCommandController::OnCustomizeColors()
 
 void BrowserCommandController::OnConnectToSshServer()
 {
+	Ssh::ConnectedServer server;
 	auto *connectDialog = Ssh::ConnectDialog::Create(m_appServices->GetResourceLoader(),
-		m_browser->GetView()->GetHWND());
+		m_browser->GetView()->GetHWND(), &server);
 	connectDialog->ShowModalDialog();
+
+	if (server.connection)
+	{
+		m_browser->OpenRemoteTerminal(std::move(server.connection), L"SSH: " + server.name);
+	}
 }
 
 void BrowserCommandController::OnRunScript()

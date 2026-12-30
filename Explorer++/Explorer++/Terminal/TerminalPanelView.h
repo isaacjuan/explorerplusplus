@@ -40,6 +40,9 @@ public:
 
 	void SelectShell(TerminalShell shell);
 
+	// Adds the shell on a server to the list, or renames it.
+	void SetRemoteShell(const std::wstring &name);
+
 	// Shown when there's no terminal.
 	void SetMessage(const std::wstring &message);
 
@@ -78,6 +81,7 @@ private:
 	std::function<void(int height)> m_resizeRequestedCallback;
 	wil::unique_hfont m_font;
 	std::wstring m_message;
+	bool m_hasRemoteShell = false;
 	HWND m_shellList;
 	HWND m_closeButton;
 	std::vector<boost::signals2::scoped_connection> m_connections;

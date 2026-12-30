@@ -82,6 +82,8 @@ public:
 	ShellBrowser *GetActiveShellBrowser() override;
 	const ShellBrowser *GetActiveShellBrowser() const override;
 	WindowStorageData GetStorageData() const override;
+	void OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connection,
+		const std::wstring &name) override;
 	void TryClose() override;
 	void Close() override;
 

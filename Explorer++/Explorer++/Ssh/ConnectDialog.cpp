@@ -119,13 +119,16 @@ std::wstring GetConnectErrorText(const ConnectFailure &failure)
 
 }
 
-ConnectDialog *ConnectDialog::Create(const ResourceLoader *resourceLoader, HWND parent)
+ConnectDialog *ConnectDialog::Create(const ResourceLoader *resourceLoader, HWND parent,
+	ConnectedServer *result)
 {
-	return new ConnectDialog(resourceLoader, parent);
+	return new ConnectDialog(resourceLoader, parent, result);
 }
 
-ConnectDialog::ConnectDialog(const ResourceLoader *resourceLoader, HWND parent) :
-	BaseDialog(resourceLoader, IDD_CONNECT_SSH, parent, DialogSizingType::None)
+ConnectDialog::ConnectDialog(const ResourceLoader *resourceLoader, HWND parent,
+	ConnectedServer *result) :
+	BaseDialog(resourceLoader, IDD_CONNECT_SSH, parent, DialogSizingType::None),
+	m_result(result)
 {
 }
 
@@ -272,12 +275,9 @@ void ConnectDialog::OnAttemptFinished()
 		return;
 	}
 
-	// The terminal and the files of the server will use the connection. Until then, it's closed
-	// again.
-	MessageBox(m_hDlg,
-		L"Signed in to the server. The terminal and the files of the server aren't available yet, "
-		L"so the connection is closed again.",
-		L"Connect to SSH Server", MB_ICONINFORMATION | MB_OK);
+	m_result->connection = std::move(std::get<std::unique_ptr<Connection>>(result));
+	m_result->name =
+		Utf8ToWide(attempt->request.user) + L"@" + Utf8ToWide(attempt->request.host);
 	EndDialog(m_hDlg, RETURN_OK);
 }
 

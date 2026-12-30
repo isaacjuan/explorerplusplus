@@ -40,6 +40,7 @@
 #include "Git/GitColumn.h"
 #include "Git/GitMonitor.h"
 #include "Git/GitPanel.h"
+#include "Ssh/SshConnection.h"
 #include "Terminal/TerminalPanel.h"
 #include "WindowStorage.h"
 #include <fmt/xchar.h>
@@ -593,6 +594,12 @@ void BrowserImpl::FinishShutdown()
 
 	// This call will destroy the object, so nothing should be done past this point.
 	m_closedCallback(this);
+}
+
+void BrowserImpl::OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connection,
+	const std::wstring &name)
+{
+	m_terminalPanel->OpenRemoteTerminal(std::move(connection), name);
 }
 
 BrowserCommandController *BrowserImpl::GetCommandController()

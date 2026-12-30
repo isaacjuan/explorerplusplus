@@ -209,6 +209,12 @@ std::vector<Command> BuildCommands(TerminalShell shell, const std::wstring &mark
 {
 	std::vector<Command> commands;
 
+	// This shell isn't a program on this computer.
+	if (shell == TerminalShell::Ssh)
+	{
+		return commands;
+	}
+
 	if (shell == TerminalShell::CommandPrompt)
 	{
 		auto prompt = GetEnvironmentValue(L"PROMPT");
@@ -240,7 +246,8 @@ std::optional<std::wstring> BuildChangeDirectoryInput(TerminalShell shell, const
 {
 	auto isUnsafe = [](wchar_t c) { return c < 0x20 || c == '"' || (c >= 0x7f && c <= 0x9f); };
 
-	if (path.empty() || std::ranges::any_of(path, isUnsafe))
+	// Folders of this computer don't exist on a server.
+	if (shell == TerminalShell::Ssh || path.empty() || std::ranges::any_of(path, isUnsafe))
 	{
 		return std::nullopt;
 	}

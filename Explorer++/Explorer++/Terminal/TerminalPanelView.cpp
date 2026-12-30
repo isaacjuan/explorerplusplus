@@ -95,8 +95,28 @@ void TerminalPanelView::SetResizeRequestedCallback(std::function<void(int height
 	m_resizeRequestedCallback = std::move(callback);
 }
 
+void TerminalPanelView::SetRemoteShell(const std::wstring &name)
+{
+	// The shell on a server follows the local shells.
+	int index = static_cast<int>(std::size(SHELL_ITEMS));
+
+	if (m_hasRemoteShell)
+	{
+		ComboBox_DeleteString(m_shellList, index);
+	}
+
+	ComboBox_AddString(m_shellList, name.c_str());
+	m_hasRemoteShell = true;
+}
+
 void TerminalPanelView::SelectShell(TerminalShell shell)
 {
+	if (shell == TerminalShell::Ssh)
+	{
+		ComboBox_SetCurSel(m_shellList, static_cast<int>(std::size(SHELL_ITEMS)));
+		return;
+	}
+
 	auto item = std::ranges::find(SHELL_ITEMS, shell, &ShellListItem::shell);
 	ComboBox_SetCurSel(m_shellList, static_cast<int>(item - std::begin(SHELL_ITEMS)));
 }
@@ -179,6 +199,10 @@ LRESULT TerminalPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 			{
 				m_delegate->OnShellSelected(SHELL_ITEMS[index].shell);
 			}
+			else if (index == static_cast<int>(std::size(SHELL_ITEMS)) && m_hasRemoteShell)
+			{
+				m_delegate->OnShellSelected(TerminalShell::Ssh);
+			}
 			return 0;
 		}
 
@@ -205,7 +229,7 @@ LRESULT TerminalPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 		return 0;
 
 	case WM_TIMER:
-		if (wParam >= OUTPUT_TIMER_ID && wParam < OUTPUT_TIMER_ID + std::size(SHELL_ITEMS))
+		if (wParam >= OUTPUT_TIMER_ID && wParam <= OUTPUT_TIMER_ID + static_cast<UINT_PTR>(TerminalShell::Ssh))
 		{
 			KillTimer(hwnd, wParam);
 

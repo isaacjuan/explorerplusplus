@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 #include <wil/resource.h>
 #include <cstdlib>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 
 using namespace Ssh;
@@ -138,6 +140,114 @@ TEST_F(SshConnectionTest, HostNotFound)
 	request.host = "server.invalid";
 
 	EXPECT_EQ(Fail(request).error, ConnectError::HostNotFound);
+}
+
+namespace
+{
+
+// Collects the output of a shell, which arrives on another thread.
+class ShellOutput
+{
+public:
+	void Add(std::string_view data)
+	{
+		std::scoped_lock lock(m_mutex);
+		m_text += data;
+		m_changed.notify_all();
+	}
+
+	bool WaitFor(const std::string &text)
+	{
+		std::unique_lock lock(m_mutex);
+		return m_changed.wait_for(lock, 10s,
+			[&] { return m_text.find(text) != std::string::npos; });
+	}
+
+private:
+	std::mutex m_mutex;
+	std::condition_variable m_changed;
+	std::string m_text;
+};
+
+}
+
+// Needs a server on 127.0.0.1 that accepts the user "tester" with the given password, and whose shell
+// answers "size" with the size of the terminal, repeats other lines, and ends at "exit".
+TEST_F(SshConnectionTest, Shell)
+{
+	size_t length = 0;
+	char port[16] = {};
+	char password[128] = {};
+
+	if (getenv_s(&length, port, "EXPLORERPP_TEST_SHELL_PORT") != 0 || length == 0
+		|| getenv_s(&length, password, "EXPLORERPP_TEST_SHELL_PASSWORD") != 0 || length == 0)
+	{
+		GTEST_SKIP() << "No test server.";
+	}
+
+	auto request = MakeRequest(static_cast<uint16_t>(std::atoi(port)));
+	request.user = "tester";
+	request.password = Secret(password);
+	auto failure = Fail(request);
+	ASSERT_EQ(failure.error, ConnectError::UnknownHostKey);
+	ASSERT_TRUE(m_store.Add(request.host, request.port, failure.serverKey->key));
+
+	auto connect = [&]
+	{
+		auto result = Connection::Open(request, m_store, {});
+		auto *connection = std::get_if<std::unique_ptr<Connection>>(&result);
+		return connection ? std::move(*connection) : nullptr;
+	};
+
+	// Output, input, a change of size and the end of the shell.
+	{
+		auto connection = connect();
+		ASSERT_NE(connection, nullptr);
+		ShellInput input;
+		input.Resize(100, 40);
+		ShellOutput output;
+		ShellEnd end = ShellEnd::NotStarted;
+		std::jthread shell(
+			[&] { end = connection->RunShell(input, [&](auto data) { output.Add(data); }); });
+
+		EXPECT_TRUE(output.WaitFor("ready$ "));
+		input.Write("size\r");
+		EXPECT_TRUE(output.WaitFor("100x40"));
+		input.Resize(132, 50);
+		input.Write("size\r");
+		EXPECT_TRUE(output.WaitFor("132x50"));
+
+		// More than fits in the window of the channel at once.
+		input.Write(std::string(3 * 1024 * 1024, 'a') + "\r");
+		input.Write("last line\r");
+		EXPECT_TRUE(output.WaitFor("you typed: last line"));
+
+		// A lot of output, which arrives completely.
+		input.Write("flood\r");
+		EXPECT_TRUE(output.WaitFor("flood done"));
+
+		input.Write("exit\r");
+		shell.join();
+		EXPECT_EQ(end, ShellEnd::Closed);
+	}
+
+	// Stopping a shell that's waiting.
+	{
+		auto connection = connect();
+		ASSERT_NE(connection, nullptr);
+		ShellInput input;
+		ShellOutput output;
+		ShellEnd end = ShellEnd::NotStarted;
+		std::jthread shell(
+			[&] { end = connection->RunShell(input, [&](auto data) { output.Add(data); }); });
+
+		EXPECT_TRUE(output.WaitFor("ready$ "));
+		auto start = std::chrono::steady_clock::now();
+		input.Stop();
+		shell.join();
+		EXPECT_LT(std::chrono::steady_clock::now() - start, 2s);
+		EXPECT_EQ(end, ShellEnd::Closed);
+	}
 }
 
 // Uses a real SSH server, which has to be started separately and listen on 127.0.0.1. Nothing can be

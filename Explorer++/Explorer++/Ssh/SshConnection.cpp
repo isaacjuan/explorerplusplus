@@ -57,6 +57,47 @@ void Secret::Clear()
 	m_value.clear();
 }
 
+ShellInput::ShellInput()
+{
+	m_event.create();
+}
+
+void ShellInput::Write(std::string_view data)
+{
+	std::scoped_lock lock(m_mutex);
+	m_content.data += data;
+	m_event.SetEvent();
+}
+
+void ShellInput::Resize(int columns, int rows)
+{
+	std::scoped_lock lock(m_mutex);
+	m_content.size = { columns, rows };
+	m_event.SetEvent();
+}
+
+void ShellInput::Stop()
+{
+	m_stopSource.request_stop();
+	m_event.SetEvent();
+}
+
+ShellInput::Content ShellInput::Take()
+{
+	std::scoped_lock lock(m_mutex);
+	return std::exchange(m_content, {});
+}
+
+std::stop_token ShellInput::GetStopToken() const
+{
+	return m_stopSource.get_token();
+}
+
+HANDLE ShellInput::GetEvent() const
+{
+	return m_event.get();
+}
+
 namespace
 {
 
@@ -246,7 +287,199 @@ public:
 		return std::nullopt;
 	}
 
+	ShellEnd RunShell(ShellInput &input, const std::function<void(std::string_view data)> &onOutput)
+	{
+		// The same limit as for signing in applies to starting the shell.
+		m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+		m_stopToken = input.GetStopToken();
+
+		LIBSSH2_CHANNEL *channel = nullptr;
+
+		while (!(channel = libssh2_channel_open_session(m_session))
+			&& libssh2_session_last_errno(m_session) == LIBSSH2_ERROR_EAGAIN)
+		{
+			if (!Wait())
+			{
+				break;
+			}
+		}
+
+		if (!channel)
+		{
+			return ShellEnd::NotStarted;
+		}
+
+		auto freeChannel = wil::scope_exit(
+			[this, channel]
+			{
+				// Closing must not take long, even if the server doesn't answer.
+				m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+				m_stopToken = {};
+				Run([channel] { return libssh2_channel_free(channel); });
+			});
+
+		auto size = input.Take().size.value_or(ShellInput::Size());
+		constexpr std::string_view terminalType = "xterm-256color";
+
+		if (Run(
+				[&]
+				{
+					return libssh2_channel_request_pty_ex(channel, terminalType.data(),
+						static_cast<unsigned int>(terminalType.size()), nullptr, 0, size.columns,
+						size.rows, 0, 0);
+				})
+				!= 0
+			|| Run(
+				   [&]
+				   {
+					   return libssh2_channel_handle_extended_data2(channel,
+						   LIBSSH2_CHANNEL_EXTENDED_DATA_MERGE);
+				   })
+				!= 0
+			|| Run([&] { return libssh2_channel_shell(channel); }) != 0)
+		{
+			return ShellEnd::NotStarted;
+		}
+
+		m_deadline = (std::chrono::steady_clock::time_point::max)();
+		return PumpShell(channel, input, onOutput);
+	}
+
 private:
+	// Like Run, but only waits while a packet has been sent partially. libssh2 requires the same call
+	// to be made again in that case.
+	template <class Function>
+	auto Complete(Function function) const
+	{
+		auto result = function();
+
+		while (result == LIBSSH2_ERROR_EAGAIN
+			&& (libssh2_session_block_directions(m_session) & LIBSSH2_SESSION_BLOCK_OUTBOUND)
+			&& Wait())
+		{
+			result = function();
+		}
+
+		return result;
+	}
+
+	ShellEnd PumpShell(LIBSSH2_CHANNEL *channel, ShellInput &input,
+		const std::function<void(std::string_view data)> &onOutput)
+	{
+		// A connection that's idle is kept open, and it's noticed when it has been lost.
+		libssh2_keepalive_config(m_session, 1, 30);
+
+		wil::unique_event_failfast socketEvent;
+		socketEvent.create(wil::EventOptions::ManualReset);
+
+		if (WSAEventSelect(m_socket.get(), socketEvent.get(), FD_READ | FD_WRITE | FD_CLOSE) != 0)
+		{
+			return ShellEnd::ConnectionLost;
+		}
+
+		std::string pendingData;
+		std::optional<ShellInput::Size> pendingSize;
+		std::vector<char> buffer(16 * 1024);
+
+		while (!m_stopToken.stop_requested())
+		{
+			bool progressed = false;
+			auto content = input.Take();
+			pendingData += content.data;
+
+			if (content.size)
+			{
+				pendingSize = content.size;
+			}
+
+			if (pendingSize)
+			{
+				int result = Complete(
+					[&]
+					{
+						return libssh2_channel_request_pty_size_ex(channel, pendingSize->columns,
+							pendingSize->rows, 0, 0);
+					});
+
+				if (result != LIBSSH2_ERROR_EAGAIN)
+				{
+					pendingSize.reset();
+				}
+			}
+
+			if (!pendingData.empty())
+			{
+				// Nothing is written while the window of the server is full, so that its output is
+				// still read.
+				ssize_t written = Complete(
+					[&]
+					{
+						return libssh2_channel_write(channel, pendingData.data(),
+							(std::min)(pendingData.size(), buffer.size()));
+					});
+
+				if (written > 0)
+				{
+					pendingData.erase(0, written);
+					progressed = true;
+				}
+				else if (written < 0 && written != LIBSSH2_ERROR_EAGAIN)
+				{
+					return ShellEnd::ConnectionLost;
+				}
+			}
+
+			// Input is still handled while the server writes a lot of text.
+			for (int i = 0; i < 16; i++)
+			{
+				ssize_t read = Complete(
+					[&] { return libssh2_channel_read(channel, buffer.data(), buffer.size()); });
+
+				if (read > 0)
+				{
+					onOutput({ buffer.data(), static_cast<size_t>(read) });
+					progressed = true;
+					continue;
+				}
+
+				if (read < 0 && read != LIBSSH2_ERROR_EAGAIN)
+				{
+					return ShellEnd::ConnectionLost;
+				}
+
+				break;
+			}
+
+			if (libssh2_channel_eof(channel))
+			{
+				return ShellEnd::Closed;
+			}
+
+			if (progressed)
+			{
+				continue;
+			}
+
+			int secondsToKeepAlive = 0;
+
+			if (int result = Complete(
+					[&] { return libssh2_keepalive_send(m_session, &secondsToKeepAlive); });
+				result != 0 && result != LIBSSH2_ERROR_EAGAIN)
+			{
+				return ShellEnd::ConnectionLost;
+			}
+
+			HANDLE events[] = { socketEvent.get(), input.GetEvent() };
+			WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE,
+				(std::max)(secondsToKeepAlive, 1) * 1000);
+
+			// Reset before reading, so that data that arrives from now on signals it again.
+			socketEvent.ResetEvent();
+		}
+
+		return ShellEnd::Closed;
+	}
+
 	std::optional<ConnectError> ConnectSocket(const std::string &host, uint16_t port)
 	{
 		if (!m_winsockStarted)
@@ -548,5 +781,11 @@ Connection::Connection(std::unique_ptr<Impl> impl) : m_impl(std::move(impl))
 }
 
 Connection::~Connection() = default;
+
+ShellEnd Connection::RunShell(ShellInput &input,
+	const std::function<void(std::string_view data)> &onOutput)
+{
+	return m_impl->RunShell(input, onOutput);
+}
 
 }
