@@ -70,3 +70,15 @@ TEST(RemoteFileTextTest, Sort)
 	SortRemoteFiles(files, FileColumn::Name, false);
 	EXPECT_EQ(names(), "z b10 b9 ");
 }
+
+TEST(RemoteFileTextTest, Preview)
+{
+	EXPECT_EQ(GetPreviewFileName(L"a.PNG"), L"preview.PNG");
+	EXPECT_EQ(GetPreviewFileName(L"README.md"), L"preview.md");
+
+	// Anything else is only read as text, whatever it claims to be.
+	for (const auto *name : { L"run.sh", L"setup.exe", L"link.lnk", L"a.pdf", L".bashrc", L"Makefile" })
+	{
+		EXPECT_EQ(GetPreviewFileName(name), L"preview.txt");
+	}
+}

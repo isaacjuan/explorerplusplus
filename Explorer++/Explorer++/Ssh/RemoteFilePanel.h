@@ -8,6 +8,7 @@
 #include "RemoteOperations.h"
 #include <boost/core/noncopyable.hpp>
 #include <boost/signals2.hpp>
+#include <atomic>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -34,6 +35,21 @@ public:
 
 	// Shows the files of the server again.
 	void Show();
+
+	// Shows details and a preview of what's selected here, in place of those of the local files.
+	struct PreviewObserver
+	{
+		// Whether a preview would be seen, so that files aren't downloaded for nothing.
+		std::function<bool()> isVisible;
+
+		std::function<void(const std::vector<std::wstring> &lines, const std::wstring &previewFile)>
+			show;
+
+		// The local files are shown again.
+		std::function<void()> end;
+	};
+
+	void SetPreviewObserver(PreviewObserver observer);
 
 	// Called when the user opens another folder here.
 	void SetFolderObserver(std::function<void(const std::wstring &folder)> observer);
@@ -70,6 +86,7 @@ private:
 	void OnDeleteClicked(const std::vector<int> &indices) override;
 	void OnItemRenamed(int index, const std::wstring &name) override;
 	bool IsTransferring() const override;
+	void OnSelectionChanged(const std::vector<int> &indices) override;
 
 	using Operation =
 		std::function<OperationResult(RemoteFiles &files, const OperationControl &control)>;
@@ -88,6 +105,8 @@ private:
 	void OnDownloaded(const std::filesystem::path &localFile, std::optional<std::wstring> error);
 	void ShowFiles();
 	void DeleteCopies();
+	static void DeleteCopy(const std::filesystem::path &copy);
+	void ShowPreview(const std::vector<std::wstring> &lines, const std::filesystem::path &file);
 
 	RemoteFilePanelView *const m_view;
 	Browser *const m_browser;
@@ -109,6 +128,12 @@ private:
 
 	// The folder that's renamed once it's listed.
 	std::string m_newFolder;
+
+	PreviewObserver m_previewObserver;
+
+	// Read by the thread of the connection, so that it can stop a preview that's no longer wanted.
+	const std::shared_ptr<std::atomic<int>> m_previewRequest = std::make_shared<std::atomic<int>>();
+	std::filesystem::path m_previewCopy;
 	std::vector<std::filesystem::path> m_copies;
 	std::vector<boost::signals2::scoped_connection> m_connections;
 };

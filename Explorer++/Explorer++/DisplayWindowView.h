@@ -35,6 +35,13 @@ public:
 		const ThemeManager *themeManager = nullptr);
 	~DisplayWindowView();
 
+	bool IsDetailsPanelVisible() const;
+
+	// Shows details of something that isn't selected in the file list, e.g. a file of a server, until
+	// ShowLocalDetails is called.
+	void ShowOtherDetails(const std::vector<std::wstring> &lines, const std::wstring &previewFile);
+	void ShowLocalDetails();
+
 	void SetDelegate(DisplayWindowViewDelegate *delegate);
 
 	void SetFolderIconIndex(int iconIndex);
@@ -83,7 +90,6 @@ private:
 	void ExtractThumbnailImageInternal(ThumbnailEntry *pte);
 	void CancelThumbnailExtraction();
 
-	bool IsDetailsPanelVisible() const;
 	void UpdateDetailsPanel();
 	void UpdateDetailsPanelFont();
 	void InvalidateWindow();
@@ -97,6 +103,10 @@ private:
 
 	// Fills the window when it's docked to the right, apart from the edge that's used to resize it.
 	std::unique_ptr<DetailsPanelView> m_detailsPanel;
+
+	// While set, the details panel shows something else than the local selection.
+	bool m_showingOtherDetails = false;
+	std::wstring m_localPreviewFile;
 
 	wil::com_ptr_nothrow<IImageList> m_systemImageList;
 	int m_folderIconWidth;

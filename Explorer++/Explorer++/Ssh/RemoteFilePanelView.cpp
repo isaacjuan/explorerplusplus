@@ -342,6 +342,20 @@ LRESULT RemoteFilePanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
 		UpdateLayout();
 		break;
 
+	case WM_TIMER:
+		if (wParam == SELECTION_TIMER_ID)
+		{
+			KillTimer(hwnd, SELECTION_TIMER_ID);
+
+			if (m_delegate)
+			{
+				m_delegate->OnSelectionChanged(GetSelectedItems());
+			}
+
+			return 0;
+		}
+		break;
+
 	case WM_ERASEBKGND:
 		return 1;
 
@@ -457,6 +471,11 @@ std::optional<LRESULT> RemoteFilePanelView::OnListNotification(NMHDR *header)
 		{
 			m_delegate->OnItemActivated(index);
 		}
+		return 0;
+
+	case LVN_ITEMCHANGED:
+	case LVN_ODSTATECHANGED:
+		SetTimer(GetHWND(), SELECTION_TIMER_ID, SELECTION_DELAY, nullptr);
 		return 0;
 
 	case LVN_BEGINLABELEDIT:

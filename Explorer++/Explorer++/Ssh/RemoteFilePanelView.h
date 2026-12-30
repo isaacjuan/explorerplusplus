@@ -38,6 +38,9 @@ public:
 	virtual void OnDeleteClicked(const std::vector<int> &indices) = 0;
 	virtual void OnItemRenamed(int index, const std::wstring &name) = 0;
 	virtual bool IsTransferring() const = 0;
+
+	// Called once the selection has stopped changing.
+	virtual void OnSelectionChanged(const std::vector<int> &indices) = 0;
 	virtual void OnResultsAvailable() = 0;
 };
 
@@ -60,6 +63,9 @@ public:
 	void SetStatus(const std::wstring &status);
 	void FocusList();
 
+	// The text of a column, as shown in the list.
+	std::wstring GetText(const RemoteFile &file, FileColumn column) const;
+
 	// Lets the user type a new name for an item.
 	void StartRename(int index);
 
@@ -74,6 +80,11 @@ private:
 	static constexpr WORD CLOSE_BUTTON_ID = 3;
 	static constexpr WORD PATH_ID = 4;
 	static constexpr WORD LIST_ID = 5;
+
+	static constexpr UINT_PTR SELECTION_TIMER_ID = 1;
+
+	// Moving quickly through the list shouldn't download a preview for each file.
+	static constexpr UINT SELECTION_DELAY = 250;
 
 	// The commands of the context menu.
 	static constexpr WORD OPEN_COMMAND_ID = 100;
@@ -94,7 +105,6 @@ private:
 	bool OnMenuCommand(WORD id);
 	std::vector<int> GetSelectedItems() const;
 	void OnPaint();
-	std::wstring GetText(const RemoteFile &file, FileColumn column) const;
 	int GetIconIndex(const RemoteFile &file) const;
 	int Scale(int value) const;
 	void UpdateFont();

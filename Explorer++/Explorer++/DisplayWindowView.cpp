@@ -165,7 +165,7 @@ void DisplayWindowView::BufferText(const std::wstring &text)
 {
 	m_lines.push_back(text);
 
-	if (m_detailsPanel)
+	if (m_detailsPanel && !m_showingOtherDetails)
 	{
 		m_detailsPanel->SetDetails(m_lines);
 	}
@@ -177,7 +177,7 @@ void DisplayWindowView::ClearBuffer()
 {
 	m_lines.clear();
 
-	if (m_detailsPanel)
+	if (m_detailsPanel && !m_showingOtherDetails)
 	{
 		m_detailsPanel->SetDetails(m_lines);
 	}
@@ -190,7 +190,13 @@ void DisplayWindowView::SetThumbnail(const std::wstring &filePath)
 	if (IsDetailsPanelVisible())
 	{
 		m_bShowThumbnail = false;
-		m_detailsPanel->SetPreviewFile(filePath);
+		m_localPreviewFile = filePath;
+
+		if (!m_showingOtherDetails)
+		{
+			m_detailsPanel->SetPreviewFile(filePath);
+		}
+
 		return;
 	}
 
@@ -216,12 +222,38 @@ void DisplayWindowView::ClearThumbnail()
 {
 	m_bShowThumbnail = false;
 
-	if (m_detailsPanel)
+	m_localPreviewFile.clear();
+
+	if (m_detailsPanel && !m_showingOtherDetails)
 	{
 		m_detailsPanel->SetPreviewFile(L"");
 	}
 
 	InvalidateWindow();
+}
+
+void DisplayWindowView::ShowOtherDetails(const std::vector<std::wstring> &lines,
+	const std::wstring &previewFile)
+{
+	if (!m_detailsPanel)
+	{
+		return;
+	}
+
+	m_showingOtherDetails = true;
+	m_detailsPanel->SetDetails(lines);
+	m_detailsPanel->SetPreviewFile(previewFile);
+}
+
+void DisplayWindowView::ShowLocalDetails()
+{
+	if (!std::exchange(m_showingOtherDetails, false))
+	{
+		return;
+	}
+
+	m_detailsPanel->SetDetails(m_lines);
+	m_detailsPanel->SetPreviewFile(m_localPreviewFile);
 }
 
 LRESULT DisplayWindowView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)

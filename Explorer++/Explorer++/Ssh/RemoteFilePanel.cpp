@@ -46,6 +46,69 @@ std::wstring GetErrorText(FileError error)
 	}
 }
 
+// A preview doesn't need more than the start of a text. Images need the whole file.
+constexpr size_t MAX_PREVIEW_TEXT_SIZE = 64 * 1024;
+constexpr uint64_t MAX_PREVIEW_IMAGE_SIZE = 10 * 1024 * 1024;
+
+// Saves the part of a file that's needed for its preview. Returns false if there's nothing to show.
+bool SavePreview(RemoteFiles &files, const std::string &remotePath,
+	const std::filesystem::path &localFile, PreviewKind kind, const std::function<bool()> &isWanted)
+{
+	bool isImage = kind == PreviewKind::Image;
+	size_t limit = isImage ? static_cast<size_t>(MAX_PREVIEW_IMAGE_SIZE) : MAX_PREVIEW_TEXT_SIZE;
+	std::string content;
+	bool truncated = false;
+	auto failure = files.Download(remotePath,
+		[&](const char *data, size_t size)
+		{
+			if (!isWanted())
+			{
+				return false;
+			}
+
+			truncated = content.size() + size > limit;
+			content.append(data, (std::min)(size, limit - content.size()));
+			return !truncated;
+		});
+
+	// A file that's longer than needed ends the download early.
+	if (!isWanted() || (failure && !(truncated && failure == FileError::Cancelled))
+		|| (isImage && truncated))
+	{
+		return false;
+	}
+
+	if (!isImage)
+	{
+		if (content.find('\0') != std::string::npos)
+		{
+			return false;
+		}
+
+		// Cutting within a character would spoil the whole text.
+		if (auto end = content.rfind('\n'); truncated && end != std::string::npos)
+		{
+			content.resize(end + 1);
+		}
+	}
+
+	wil::unique_hfile handle(CreateFileW(localFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+		FILE_ATTRIBUTE_NORMAL, nullptr));
+	DWORD written = 0;
+
+	if (!handle
+		|| !WriteFile(handle.get(), content.data(), static_cast<DWORD>(content.size()), &written,
+			nullptr))
+	{
+		return false;
+	}
+
+	handle.reset();
+	MarkAsDownloaded(localFile);
+	SetFileAttributesW(localFile.c_str(), FILE_ATTRIBUTE_READONLY);
+	return true;
+}
+
 // Lets the user choose files or a folder of this computer. Returns nothing if that was cancelled.
 std::vector<std::filesystem::path> ChooseLocalItems(HWND parent, bool folders, bool several,
 	const wchar_t *title)
@@ -198,11 +261,121 @@ void RemoteFilePanel::Show()
 
 	m_view->SetRequested(true);
 	m_view->FocusList();
+	OnSelectionChanged({});
 }
 
 void RemoteFilePanel::Hide()
 {
 	m_view->SetRequested(false);
+	++*m_previewRequest;
+
+	if (m_previewObserver.end)
+	{
+		m_previewObserver.end();
+	}
+}
+
+void RemoteFilePanel::SetPreviewObserver(PreviewObserver observer)
+{
+	m_previewObserver = std::move(observer);
+}
+
+void RemoteFilePanel::ShowPreview(const std::vector<std::wstring> &lines,
+	const std::filesystem::path &file)
+{
+	if (!m_view->IsRequested() || !m_previewObserver.show)
+	{
+		return;
+	}
+
+	m_previewObserver.show(lines, file.wstring());
+
+	// Only the copy that's shown is kept.
+	if (m_previewCopy != file)
+	{
+		DeleteCopy(m_previewCopy);
+		m_previewCopy = file;
+	}
+}
+
+void RemoteFilePanel::OnSelectionChanged(const std::vector<int> &indices)
+{
+	// Any preview that's still being downloaded isn't needed anymore.
+	int request = ++*m_previewRequest;
+
+	if (!m_view->IsRequested() || !m_previewObserver.isVisible || !m_previewObserver.isVisible())
+	{
+		return;
+	}
+
+	auto items = GetItems(indices);
+
+	if (items.size() != 1)
+	{
+		ShowPreview({ m_name, Utf8ToWide(m_path),
+						items.empty() ? std::wstring()
+									  : std::format(L"{} items selected", items.size()) },
+			{});
+		return;
+	}
+
+	const auto &file = items[0];
+	auto name = Utf8ToWide(file.name);
+	std::vector<std::wstring> lines = { name,
+		file.isDirectory ? std::wstring(L"Folder") : m_view->GetText(file, FileColumn::Size),
+		L"Modified: " + m_view->GetText(file, FileColumn::Modified),
+		m_view->GetText(file, FileColumn::Permissions) };
+	ShowPreview(lines, {});
+
+	constexpr uint32_t TYPE_MASK = 0170000;
+	constexpr uint32_t REGULAR_FILE = 0100000;
+	auto type = file.permissions & TYPE_MASK;
+	auto kind = GetPreviewKind(name);
+
+	if (!m_connection || file.isDirectory || file.size == 0 || (type != 0 && type != REGULAR_FILE)
+		|| (kind == PreviewKind::Image && file.size > MAX_PREVIEW_IMAGE_SIZE))
+	{
+		return;
+	}
+
+	std::error_code error;
+	auto folder = std::filesystem::temp_directory_path(error) / L"Explorer++ SSH"
+		/ TerminalShellHelper::CreateMarkerId();
+	std::filesystem::create_directories(folder, error);
+
+	if (error)
+	{
+		return;
+	}
+
+	auto localFile = folder / GetPreviewFileName(name);
+	m_connection->Post(
+		[this, results = m_results, latest = m_previewRequest, request, kind, lines, localFile,
+			remotePath = AppendRemoteName(m_path, file.name)](RemoteFiles *files)
+		{
+			if (files
+				&& SavePreview(*files, remotePath, localFile, kind,
+					[&] { return latest->load() == request; }))
+			{
+				results->Add(
+					[this, request, lines, localFile]
+					{
+						if (request == m_previewRequest->load())
+						{
+							ShowPreview(lines, localFile);
+						}
+						else
+						{
+							DeleteCopy(localFile);
+						}
+					});
+			}
+			else
+			{
+				std::error_code removeError;
+				std::filesystem::remove(localFile.parent_path(), removeError);
+			}
+		});
 }
 
 void RemoteFilePanel::OnConnectionClosed()
@@ -841,16 +1014,23 @@ void RemoteFilePanel::DeleteCopies()
 {
 	for (const auto &copy : m_copies)
 	{
-		// A copy that's no longer read-only may have been changed, so it's kept.
-		DWORD attributes = GetFileAttributesW(copy.c_str());
+		DeleteCopy(copy);
+	}
 
-		if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY))
-		{
-			std::error_code error;
-			SetFileAttributesW(copy.c_str(), FILE_ATTRIBUTE_NORMAL);
-			std::filesystem::remove(copy, error);
-			std::filesystem::remove(copy.parent_path(), error);
-		}
+	DeleteCopy(m_previewCopy);
+}
+
+void RemoteFilePanel::DeleteCopy(const std::filesystem::path &copy)
+{
+	// A copy that's no longer read-only may have been changed, so it's kept.
+	DWORD attributes = GetFileAttributesW(copy.c_str());
+
+	if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY))
+	{
+		std::error_code error;
+		SetFileAttributesW(copy.c_str(), FILE_ATTRIBUTE_NORMAL);
+		std::filesystem::remove(copy, error);
+		std::filesystem::remove(copy.parent_path(), error);
 	}
 }
 

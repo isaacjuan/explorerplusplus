@@ -108,6 +108,18 @@ void BrowserImpl::Initialize(const WindowStorageData &storageData,
 		.onDirectoryChanged =
 			[this](const std::wstring &directory) { m_remoteFilePanel->OpenFolder(directory); },
 	});
+	m_remoteFilePanel->SetPreviewObserver({
+		.isVisible =
+			[this]
+		{
+			return m_config->showDisplayWindow.get()
+				&& m_view.GetDisplayWindowView()->IsDetailsPanelVisible();
+		},
+		.show =
+			[this](const std::vector<std::wstring> &lines, const std::wstring &previewFile)
+		{ m_view.GetDisplayWindowView()->ShowOtherDetails(lines, previewFile); },
+		.end = [this] { m_view.GetDisplayWindowView()->ShowLocalDetails(); },
+	});
 	m_remoteFilePanel->SetFolderObserver(
 		[this](const std::wstring &folder) { m_terminalPanel->OnRemoteFolderChanged(folder); });
 

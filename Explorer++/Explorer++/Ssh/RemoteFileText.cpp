@@ -101,6 +101,47 @@ bool IsSafeToOpen(const std::wstring &name)
 		[extension](const wchar_t *safe) { return IsEqualIgnoringCase(extension, safe); });
 }
 
+PreviewKind GetPreviewKind(const std::wstring &name)
+{
+	auto dot = name.rfind('.');
+
+	if (dot == std::wstring::npos)
+	{
+		return PreviewKind::Text;
+	}
+
+	auto extension = std::wstring_view(name).substr(dot + 1);
+
+	for (std::wstring_view image : { L"png", L"jpg", L"jpeg", L"gif", L"bmp", L"webp" })
+	{
+		if (IsEqualIgnoringCase(extension, image))
+		{
+			return PreviewKind::Image;
+		}
+	}
+
+	return IsEqualIgnoringCase(extension, L"md") || IsEqualIgnoringCase(extension, L"markdown")
+		? PreviewKind::Markdown
+		: PreviewKind::Text;
+}
+
+std::wstring GetPreviewFileName(const std::wstring &name)
+{
+	switch (GetPreviewKind(name))
+	{
+	case PreviewKind::Markdown:
+		return L"preview.md";
+
+	case PreviewKind::Image:
+		// The extension is one of the known ones.
+		return L"preview" + name.substr(name.rfind('.'));
+
+	case PreviewKind::Text:
+	default:
+		return L"preview.txt";
+	}
+}
+
 std::wstring FormatPermissions(const RemoteFile &file)
 {
 	std::wstring result(1, file.isLink ? L'l' : (file.isDirectory ? L'd' : L'-'));
