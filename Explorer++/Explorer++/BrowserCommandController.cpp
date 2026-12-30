@@ -23,6 +23,7 @@
 #include "OptionsDialog.h"
 #include "PlatformContext.h"
 #include "ScriptingDialog.h"
+#include "Ssh/ConnectDialog.h"
 #include "SearchDialog.h"
 #include "SearchTabsDialog.h"
 #include "SearchTabsModel.h"
@@ -446,6 +447,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		OnCustomizeColors();
 		break;
 
+	case IDM_TOOLS_CONNECT_SSH:
+		OnConnectToSshServer();
+		break;
+
 	case IDM_TOOLS_RUNSCRIPT:
 		OnRunScript();
 		break;
@@ -799,6 +804,13 @@ void BrowserCommandController::OnCustomizeColors()
 	auto *customizeColorsDialog = CustomizeColorsDialog::Create(m_appServices->GetResourceLoader(),
 		m_browser->GetView()->GetHWND(), m_appServices->GetColorRuleModel());
 	customizeColorsDialog->ShowModalDialog();
+}
+
+void BrowserCommandController::OnConnectToSshServer()
+{
+	auto *connectDialog = Ssh::ConnectDialog::Create(m_appServices->GetResourceLoader(),
+		m_browser->GetView()->GetHWND());
+	connectDialog->ShowModalDialog();
 }
 
 void BrowserCommandController::OnRunScript()

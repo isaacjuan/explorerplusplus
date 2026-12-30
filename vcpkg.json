@@ -32,7 +32,11 @@
       "default-features": false,
       "features": [ "pcre2" ]
     },
-    "libssh2",
+    {
+      "name": "libssh2",
+      "default-features": false,
+      "features": [ "openssl" ]
+    },
     "lua",
     "magic-enum",
     "md4c",

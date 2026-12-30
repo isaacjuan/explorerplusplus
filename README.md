@@ -17,7 +17,7 @@ The changes were made in December 2026 and are listed in the [commit history](ht
 
 * __Explorer++__: David Erceg and the [contributors](https://github.com/derceg/explorerplusplus/graphs/contributors) and translators of the original project. Nearly everything this version is built on is their work
 * __Changes in this version__: Juan Palma, developed with AI (Claude by Anthropic, using Claude Code). The commits that were written with AI say so
-* __Added libraries__: [libgit2](https://libgit2.org/) (GPLv2 with linking exception) with [PCRE2](https://www.pcre.org/) (BSD), [http-parser](https://github.com/nodejs/http-parser) (MIT) and [zlib](https://zlib.net/) (zlib), [MD4C](https://github.com/mity/md4c) by Martin Mitáš (MIT), and the terminal control of [Windows Terminal](https://github.com/microsoft/terminal) by Microsoft (MIT)
+* __Added libraries__: [libgit2](https://libgit2.org/) (GPLv2 with linking exception) with [PCRE2](https://www.pcre.org/) (BSD), [http-parser](https://github.com/nodejs/http-parser) (MIT) and [zlib](https://zlib.net/) (zlib), [libssh2](https://libssh2.org/) (BSD) with [OpenSSL](https://openssl-library.org/) (Apache 2.0), [MD4C](https://github.com/mity/md4c) by Martin Mitáš (MIT), and the terminal control of [Windows Terminal](https://github.com/microsoft/terminal) by Microsoft (MIT)
 * All libraries are listed under Help > About > Third-party credits
 
 ## License

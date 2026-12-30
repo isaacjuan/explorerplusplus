@@ -58,6 +58,12 @@ void ToolsMenu::BuildMenu()
 			.SetAcceleratorText(GetAcceleratorTextForId(IDM_TOOLS_CUSTOMIZECOLORS))
 			.SetSelectedCallback([this] { ExecuteBrowserCommand(IDM_TOOLS_CUSTOMIZECOLORS); }));
 
+	m_rootMenuView->AppendItem(
+		MenuItemParams(m_resourceLoader->LoadString(IDS_TOOLS_CONNECT_SSH))
+			.SetHelpText(m_resourceLoader->LoadString(IDS_TOOLS_CONNECT_SSH_HELP_TEXT))
+			.SetAcceleratorText(GetAcceleratorTextForId(IDM_TOOLS_CONNECT_SSH))
+			.SetSelectedCallback([this] { ExecuteBrowserCommand(IDM_TOOLS_CONNECT_SSH); }));
+
 	m_rootMenuView->AppendSeparator();
 
 	if (m_config->enablePlugins || m_featureList->IsEnabled(Feature::Plugins))

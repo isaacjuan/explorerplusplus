@@ -1461,6 +1461,8 @@
     <ClCompile Include="Plugins\VectorApi.cpp" />
     <ClCompile Include="Plugins\VectorMath.cpp" />
     <ClCompile Include="Ssh\HostKeyStore.cpp" />
+    <ClCompile Include="Ssh\ConnectDialog.cpp" />
+    <ClCompile Include="Ssh\SshConnection.cpp" />
     <ClCompile Include="Ssh\SshUrl.cpp" />
     <ClCompile Include="Plugins\SpreadsheetReader.cpp" />
     <ClCompile Include="Plugins\TextExtractor.cpp" />
@@ -1918,6 +1920,8 @@
     <ClInclude Include="Plugins\VectorApi.h" />
     <ClInclude Include="Plugins\VectorMath.h" />
     <ClInclude Include="Ssh\HostKeyStore.h" />
+    <ClInclude Include="Ssh\ConnectDialog.h" />
+    <ClInclude Include="Ssh\SshConnection.h" />
     <ClInclude Include="Ssh\SshUrl.h" />
     <ClInclude Include="Plugins\SpreadsheetReader.h" />
     <ClInclude Include="Plugins\TextExtractor.h" />

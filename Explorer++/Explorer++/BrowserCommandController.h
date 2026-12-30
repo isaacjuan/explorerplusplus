@@ -55,6 +55,7 @@ private:
 	void GoToKnownFolder(REFKNOWNFOLDERID knownFolderId, OpenFolderDisposition disposition);
 	void OnSearch();
 	void OnCustomizeColors();
+	void OnConnectToSshServer();
 	void OnRunScript();
 	void OnShowOptions();
 	void OnSearchTabs();

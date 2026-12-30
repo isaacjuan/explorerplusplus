@@ -1,0 +1,48 @@
+// Copyright (C) Explorer++ Project
+// SPDX-License-Identifier: GPL-3.0-only
+// See LICENSE in the top level directory
+
+#pragma once
+
+#include "BaseDialog.h"
+#include "SshConnection.h"
+#include <memory>
+#include <stop_token>
+
+namespace Ssh
+{
+
+// Asks for the address, user and password of a server and connects to it. Connecting is done on
+// another thread.
+class ConnectDialog : public BaseDialog
+{
+public:
+	static ConnectDialog *Create(const ResourceLoader *resourceLoader, HWND parent);
+
+protected:
+	INT_PTR OnInitDialog() override;
+	INT_PTR OnCommand(WPARAM wParam, LPARAM lParam) override;
+	INT_PTR OnPrivateMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) override;
+	INT_PTR OnClose() override;
+
+private:
+	// Shared with the thread that connects, which may still be running after the dialog is closed.
+	struct Attempt;
+
+	static constexpr UINT WM_APP_CONNECTED = WM_APP + 1;
+
+	ConnectDialog(const ResourceLoader *resourceLoader, HWND parent);
+	~ConnectDialog();
+
+	void OnConnect();
+	void OnAttemptFinished();
+	void OnUnknownHostKey(const ServerKey &serverKey);
+	void CancelAttempt();
+	void SetBusy(bool busy);
+	void SetStatus(const std::wstring &status);
+	void ShowError(const std::wstring &message, int controlId);
+
+	std::shared_ptr<Attempt> m_attempt;
+};
+
+}

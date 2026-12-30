@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Ssh
@@ -38,6 +39,11 @@ enum class HostKeyStatus
 	// A file with known servers exists, but can't be read. The connection has to be refused.
 	Unavailable
 };
+
+std::string EncodeBase64(const void *data, size_t size);
+
+// Returns nothing if the text isn't valid base64.
+std::optional<std::vector<uint8_t>> DecodeBase64(std::string_view text);
 
 // The known servers, in the format of OpenSSH. Keys the user confirms are added to the file of the
 // application; the file of OpenSSH is only read.

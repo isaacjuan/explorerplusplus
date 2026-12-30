@@ -4,8 +4,8 @@
 
 #include "stdafx.h"
 #include "HostKeyStore.h"
-#include <cppcodec/base64_rfc4648.hpp>
 #include <bcrypt.h>
+#include <wincrypt.h>
 #include <wil/resource.h>
 #include <algorithm>
 #include <array>
@@ -14,6 +14,7 @@
 #include <string_view>
 
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "crypt32.lib")
 
 namespace Ssh
 {
@@ -89,16 +90,10 @@ bool MatchesHash(std::string_view hashed, const std::string &name)
 		return false;
 	}
 
-	std::vector<uint8_t> salt;
-	std::vector<uint8_t> expected;
+	auto salt = DecodeBase64(hashed.substr(0, separator));
+	auto expected = DecodeBase64(hashed.substr(separator + 1));
 
-	try
-	{
-		salt = cppcodec::base64_rfc4648::decode(hashed.data(), separator);
-		expected = cppcodec::base64_rfc4648::decode(hashed.data() + separator + 1,
-			hashed.size() - separator - 1);
-	}
-	catch (const cppcodec::parse_error &)
+	if (!salt || !expected)
 	{
 		return false;
 	}
@@ -109,14 +104,14 @@ bool MatchesHash(std::string_view hashed, const std::string &name)
 	std::array<uint8_t, 20> digest;
 	return BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA1_ALGORITHM, nullptr,
 			   BCRYPT_ALG_HANDLE_HMAC_FLAG))
-		&& BCRYPT_SUCCESS(BCryptCreateHash(algorithm.get(), &hash, nullptr, 0, salt.data(),
-			static_cast<ULONG>(salt.size()), 0))
+		&& BCRYPT_SUCCESS(BCryptCreateHash(algorithm.get(), &hash, nullptr, 0, salt->data(),
+			static_cast<ULONG>(salt->size()), 0))
 		&& BCRYPT_SUCCESS(BCryptHashData(hash.get(),
 			reinterpret_cast<PUCHAR>(const_cast<char *>(name.data())),
 			static_cast<ULONG>(name.size()), 0))
 		&& BCRYPT_SUCCESS(BCryptFinishHash(hash.get(), digest.data(),
 			static_cast<ULONG>(digest.size()), 0))
-		&& std::ranges::equal(digest, expected);
+		&& std::ranges::equal(digest, *expected);
 }
 
 // The hosts field is either one hashed name or a list of patterns. A pattern starting with "!"
@@ -157,6 +152,52 @@ bool IsSingleWord(const std::string &text)
 	return !text.empty() && text.find_first_of(std::string_view(" \t\r\n\0", 5)) == std::string::npos;
 }
 
+}
+
+std::string EncodeBase64(const void *data, size_t size)
+{
+	constexpr DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+	const auto *bytes = static_cast<const BYTE *>(data);
+	DWORD length = 0;
+
+	if (!CryptBinaryToStringA(bytes, static_cast<DWORD>(size), flags, nullptr, &length))
+	{
+		return {};
+	}
+
+	std::string result(length, '\0');
+
+	if (!CryptBinaryToStringA(bytes, static_cast<DWORD>(size), flags, result.data(), &length))
+	{
+		return {};
+	}
+
+	// The length no longer includes the terminating null character.
+	result.resize(length);
+	return result;
+}
+
+std::optional<std::vector<uint8_t>> DecodeBase64(std::string_view text)
+{
+	DWORD size = 0;
+
+	if (text.empty()
+		|| !CryptStringToBinaryA(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64,
+			nullptr, &size, nullptr, nullptr))
+	{
+		return std::nullopt;
+	}
+
+	std::vector<uint8_t> result(size);
+
+	if (!CryptStringToBinaryA(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64,
+			result.data(), &size, nullptr, nullptr))
+	{
+		return std::nullopt;
+	}
+
+	result.resize(size);
+	return result;
 }
 
 HostKeyStore::HostKeyStore(const std::filesystem::path &ownFile,
