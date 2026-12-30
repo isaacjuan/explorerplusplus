@@ -5,6 +5,8 @@
 #include "stdafx.h"
 #include "Git/GitPanelView.h"
 #include "Git/GitStatusText.h"
+#include "../Config.h"
+#include "../FontHelper.h"
 #include "../ThemeManager.h"
 #include "../../Helper/DpiCompatibility.h"
 #include "../../Helper/WindowHelper.h"
@@ -12,8 +14,10 @@
 #include <windowsx.h>
 #include <algorithm>
 
-GitPanelView::GitPanelView(HWND parent, const ThemeManager *themeManager) :
+GitPanelView::GitPanelView(HWND parent, const Config *config,
+	const ThemeManager *themeManager) :
 	ViewBase(CreatePanel(parent), nullptr),
+	m_config(config),
 	m_themeManager(themeManager)
 {
 	auto create = [this](const wchar_t *className, const wchar_t *text, DWORD style, WORD id)
@@ -41,6 +45,8 @@ GitPanelView::GitPanelView(HWND parent, const ThemeManager *themeManager) :
 	AddSubclass(std::make_unique<WindowSubclass>(GetHWND(),
 		std::bind_front(&GitPanelView::WndProc, this)));
 	UpdateFont();
+	m_connections.push_back(
+		m_config->mainFont.addObserver(std::bind(&GitPanelView::OnMainFontChanged, this)));
 }
 
 HWND GitPanelView::CreatePanel(HWND parent)
@@ -148,8 +154,7 @@ LRESULT GitPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_DPICHANGED_AFTERPARENT:
-		UpdateFont();
-		UpdateLayout();
+		OnMainFontChanged();
 		break;
 
 	case WM_ERASEBKGND:
@@ -323,15 +328,15 @@ int GitPanelView::Scale(int value) const
 	return DpiCompatibility::GetInstance().ScaleValue(GetHWND(), value);
 }
 
+void GitPanelView::OnMainFontChanged()
+{
+	UpdateFont();
+	UpdateLayout();
+}
+
 void GitPanelView::UpdateFont()
 {
-	NONCLIENTMETRICS metrics = {};
-	metrics.cbSize = sizeof(metrics);
-	auto &dpiCompatibility = DpiCompatibility::GetInstance();
-	dpiCompatibility.SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics,
-		0, dpiCompatibility.GetDpiForWindow(GetHWND()));
-
-	wil::unique_hfont font(CreateFontIndirect(&metrics.lfMessageFont));
+	auto font = CreateMainFont(m_config, GetHWND());
 
 	for (HWND control : { m_refreshButton, m_closeButton, m_list })
 	{
@@ -341,11 +346,16 @@ void GitPanelView::UpdateFont()
 	m_font = std::move(font);
 }
 
+int GitPanelView::GetHeaderHeight() const
+{
+	return (std::max)(Scale(HEADER_HEIGHT), GetFontHeight(m_font.get()) + Scale(10));
+}
+
 RECT GitPanelView::GetListBounds() const
 {
 	RECT rect;
 	GetClientRect(GetHWND(), &rect);
-	rect.top = (std::min)(rect.bottom, rect.top + Scale(RESIZE_EDGE_SIZE + HEADER_HEIGHT));
+	rect.top = (std::min)(rect.bottom, rect.top + Scale(RESIZE_EDGE_SIZE) + GetHeaderHeight());
 	rect.left = (std::min)(rect.right, rect.left + Scale(RESIZE_EDGE_SIZE + 3));
 	return rect;
 }
@@ -356,7 +366,7 @@ void GitPanelView::UpdateLayout()
 	GetClientRect(GetHWND(), &client);
 
 	int buttonSize = Scale(24);
-	int buttonTop = Scale(RESIZE_EDGE_SIZE) + (Scale(HEADER_HEIGHT) - buttonSize) / 2 - Scale(2);
+	int buttonTop = Scale(RESIZE_EDGE_SIZE) + (GetHeaderHeight() - buttonSize) / 2 - Scale(2);
 	int closeLeft = client.right - Scale(6) - buttonSize;
 
 	SetWindowPos(m_closeButton, nullptr, closeLeft, buttonTop, buttonSize, buttonSize,
@@ -371,7 +381,8 @@ void GitPanelView::UpdateLayout()
 
 	RECT listClient;
 	GetClientRect(m_list, &listClient);
-	int stateWidth = Scale(140);
+	int stateWidth =
+		(std::max)(Scale(140), ListView_GetStringWidth(m_list, L"Modified, staged") + Scale(24));
 	ListView_SetColumnWidth(m_list, 0, stateWidth);
 	ListView_SetColumnWidth(m_list, 1,
 		(std::max)(Scale(120), static_cast<int>(listClient.right) - stateWidth));

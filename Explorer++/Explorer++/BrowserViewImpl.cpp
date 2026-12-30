@@ -214,12 +214,12 @@ void BrowserViewImpl::CreateViews(const ThemeManager *themeManager)
 	m_displayWindowView->SetResizeRequestedCallback(
 		std::bind_front(&BrowserViewImpl::OnDisplayWindowResizeRequested, this));
 
-	m_terminalPanelView = std::make_unique<TerminalPanelView>(GetHWND(), themeManager);
+	m_terminalPanelView = std::make_unique<TerminalPanelView>(GetHWND(), m_config, themeManager);
 	m_terminalPanelView->SetResizeRequestedCallback(
 		std::bind_front(&BrowserViewImpl::OnTerminalResizeRequested, this));
 
 	// The height is shared with the terminal, as they're next to each other.
-	m_gitPanelView = std::make_unique<GitPanelView>(GetHWND(), themeManager);
+	m_gitPanelView = std::make_unique<GitPanelView>(GetHWND(), m_config, themeManager);
 	m_gitPanelView->SetHeightRequestedCallback(
 		std::bind_front(&BrowserViewImpl::OnTerminalResizeRequested, this));
 	m_gitPanelView->SetWidthRequestedCallback(

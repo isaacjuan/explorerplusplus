@@ -14,7 +14,6 @@ namespace Git
 namespace
 {
 
-constexpr wchar_t FONT_NAME[] = L"Consolas";
 constexpr int TAB_SIZE = 4;
 
 // Rich edit controls support up to 32 tab stops in a paragraph.
@@ -75,9 +74,8 @@ std::string RenderChangesAsRtf(const std::vector<ChangedLine> &lines, const Chan
 
 	int numberWidth = (std::max)(static_cast<int>(std::to_string(maxNumber).size()), 2);
 
-	// The part of a long line that's wrapped starts below the text, rather than below the numbers. All
-	// characters in this font are 0.55 times as wide as the font size.
-	auto getWidth = [&style](int numCharacters) { return numCharacters * style.fontSize * 11 / 20; };
+	// The part of a long line that's wrapped starts below the text, rather than below the numbers.
+	auto getWidth = [&style](int numCharacters) { return numCharacters * style.characterWidth; };
 	int prefixWidth = 2 * numberWidth + 3;
 	auto numberedParagraph =
 		std::format("\\pard\\fi-{}\\li{}", getWidth(prefixWidth), getWidth(prefixWidth));
@@ -89,7 +87,7 @@ std::string RenderChangesAsRtf(const std::vector<ChangedLine> &lines, const Chan
 
 	auto rtf = std::format("{{\\rtf1\\ansi\\deff0\\uc1{{\\fonttbl{{\\f0\\fmodern {};}}}}"
 						   "{{\\colortbl;{}{}{}{}{}}}\n\\f0\\fs{} ",
-		EscapeForRtf(FONT_NAME), GetRtfColor(style.textColor), GetRtfColor(style.addedColor),
+		EscapeForRtf(style.fontName), GetRtfColor(style.textColor), GetRtfColor(style.addedColor),
 		GetRtfColor(style.deletedColor), GetRtfColor(style.sectionColor),
 		GetRtfColor(style.lineNumberColor), style.fontSize / 10);
 	bool isNumbered = false;

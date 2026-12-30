@@ -169,8 +169,9 @@ public:
 		CloseParagraph();
 
 		return std::format("{{\\rtf1\\ansi\\deff0\\uc1{{\\fonttbl{{\\f0 {};}}{{\\f1\\fmodern "
-						   "Consolas;}}}}{{\\colortbl;{}{}}}\n",
-				   EscapeForRtf(m_style.fontName), GetRtfColor(m_style.textColor),
+						   "{};}}}}{{\\colortbl;{}{}}}\n",
+				   EscapeForRtf(m_style.fontName), EscapeForRtf(m_style.codeFontName),
+				   GetRtfColor(m_style.textColor),
 				   GetRtfColor(m_style.linkColor))
 			+ m_rtf + "}";
 	}

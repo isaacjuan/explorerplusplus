@@ -40,7 +40,9 @@ public:
 	// Should be called once the colors of the controls have been updated.
 	void OnThemeChanged();
 
-	void SetFont(const LOGFONT &font);
+	// The size of the font should be the one for a display without scaling. codeFontName is used for code
+	// and changes.
+	void SetFont(const LOGFONT &font, const std::wstring &codeFontName);
 	void SetPreviewClickedCallback(std::function<void(const std::wstring &path)> callback);
 
 private:
@@ -86,6 +88,7 @@ private:
 	int Scale(int value) const;
 	void UpdateFonts();
 	void SetControlText(HWND control, const std::wstring &text);
+	void ResetTextColor(HWND control);
 	void UpdateLayout();
 	int GetPreviewTextHeight(int width) const;
 	int GetMaxPreviewHeight() const;
@@ -107,6 +110,7 @@ private:
 	std::function<void(const std::wstring &path)> m_previewClickedCallback;
 
 	LOGFONT m_unscaledFont = {};
+	std::wstring m_codeFontName;
 	wil::unique_hfont m_font;
 	wil::unique_hfont m_titleFont;
 

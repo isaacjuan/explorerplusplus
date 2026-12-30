@@ -17,7 +17,6 @@ namespace
 {
 
 constexpr wchar_t CONTAINER_CLASS_NAME[] = L"Explorer++TerminalContainerClass";
-constexpr int FONT_SIZE = 10;
 
 // These match the declarations in HwndTerminal.hpp of Windows Terminal.
 struct ControlSize
@@ -53,27 +52,6 @@ constexpr ControlTheme LIGHT_THEME = { RGB(255, 255, 255), RGB(56, 58, 66), RGB(
 		RGB(166, 38, 164), RGB(9, 117, 143), RGB(90, 92, 100), RGB(110, 112, 122),
 		RGB(196, 48, 43), RGB(40, 110, 45), RGB(140, 90, 0), RGB(20, 80, 200), RGB(140, 30, 140),
 		RGB(0, 100, 120), RGB(56, 58, 66) } };
-
-const wchar_t *GetFontName()
-{
-	static const bool cascadiaAvailable = []
-	{
-		LOGFONT font = {};
-		font.lfCharSet = DEFAULT_CHARSET;
-		wcscpy_s(font.lfFaceName, L"Cascadia Mono");
-		bool found = false;
-		auto hdc = wil::GetDC(nullptr);
-		EnumFontFamiliesEx(hdc.get(), &font,
-			[](const LOGFONT *, const TEXTMETRIC *, DWORD, LPARAM data)
-			{
-				*reinterpret_cast<bool *>(data) = true;
-				return 0;
-			},
-			reinterpret_cast<LPARAM>(&found), 0);
-		return found;
-	}();
-	return cascadiaAvailable ? L"Cascadia Mono" : L"Consolas";
-}
 
 bool IsKeyDown(int key)
 {
@@ -337,9 +315,31 @@ void TerminalControl::SetDarkMode(bool darkMode)
 	}
 }
 
+void TerminalControl::SetFont(const std::wstring &name, int size)
+{
+	if (name == m_fontName && size == m_fontSize)
+	{
+		return;
+	}
+
+	m_fontName = name;
+	m_fontSize = size;
+	UpdateTheme();
+	UpdateSize();
+}
+
+// Should be called when the number of characters that fit has changed.
+void TerminalControl::UpdateSize()
+{
+	RECT rect;
+	GetClientRect(m_container, &rect);
+	SendMessage(m_container, WM_SIZE, SIZE_RESTORED, MAKELPARAM(rect.right, rect.bottom));
+}
+
 void TerminalControl::UpdateTheme()
 {
-	GetApi()->setTheme(m_terminal, m_darkMode ? DARK_THEME : LIGHT_THEME, GetFontName(), FONT_SIZE,
+	GetApi()->setTheme(m_terminal, m_darkMode ? DARK_THEME : LIGHT_THEME,
+		m_fontName.c_str(), m_fontSize,
 		static_cast<int>(DpiCompatibility::GetInstance().GetDpiForWindow(m_container)));
 }
 
@@ -371,14 +371,8 @@ LRESULT TerminalControl::ContainerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
 		return 0;
 
 	case WM_DPICHANGED_AFTERPARENT:
-	{
 		UpdateTheme();
-
-		// The number of characters that fit has changed.
-		RECT rect;
-		GetClientRect(hwnd, &rect);
-		SendMessage(hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(rect.right, rect.bottom));
-	}
+		UpdateSize();
 		return 0;
 
 	case WM_ERASEBKGND:

@@ -10,6 +10,7 @@
 struct MarkdownStyle
 {
 	std::wstring fontName;
+	std::wstring codeFontName = L"Consolas";
 
 	// In twips (1/20 of a point).
 	int fontSize = 180;

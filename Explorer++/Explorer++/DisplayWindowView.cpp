@@ -21,7 +21,9 @@
 #include "stdafx.h"
 #include "DisplayWindowView.h"
 #include "Config.h"
+#include "DisplayWindowDefaults.h"
 #include "DisplayWindowViewDelegate.h"
+#include "FontHelper.h"
 #include "PopupMenuView.h"
 #include "ThemeManager.h"
 #include "../Helper/WindowHelper.h"
@@ -86,7 +88,9 @@ DisplayWindowView::DisplayWindowView(HWND parent, const Config *config, const Ru
 	if (runtime && themeManager)
 	{
 		m_detailsPanel = std::make_unique<DetailsPanelView>(GetHWND(), runtime, themeManager);
-		m_detailsPanel->SetFont(m_config->displayWindowFont.get());
+		UpdateDetailsPanelFont();
+		m_connections.push_back(m_config->mainFont.addObserver(
+			std::bind(&DisplayWindowView::UpdateDetailsPanelFont, this)));
 		m_detailsPanel->SetPreviewClickedCallback(
 			[this](const std::wstring &path)
 			{
@@ -340,12 +344,31 @@ void DisplayWindowView::OnFontConfigChanged()
 {
 	m_font.reset(CreateFontIndirect(&m_config->displayWindowFont.get()));
 
-	if (m_detailsPanel)
+	UpdateDetailsPanelFont();
+	InvalidateWindow();
+}
+
+void DisplayWindowView::UpdateDetailsPanelFont()
+{
+	if (!m_detailsPanel)
 	{
-		m_detailsPanel->SetFont(m_config->displayWindowFont.get());
+		return;
 	}
 
-	InvalidateWindow();
+	LOGFONT font = m_config->displayWindowFont.get();
+	const auto &mainFont = m_config->mainFont.get();
+
+	// A font that was selected specifically for this window takes precedence.
+	if (mainFont && font == DisplayWindowDefaults::FONT)
+	{
+		font = {};
+		font.lfHeight = -MulDiv(mainFont->GetSize(), USER_DEFAULT_SCREEN_DPI, 72);
+		font.lfWeight = FW_NORMAL;
+		font.lfCharSet = DEFAULT_CHARSET;
+		StringCchCopy(font.lfFaceName, std::size(font.lfFaceName), mainFont->GetName().c_str());
+	}
+
+	m_detailsPanel->SetFont(font, GetMonospaceFontName(m_config, L"Consolas"));
 }
 
 void DisplayWindowView::Draw(HDC hdc, RECT *rc, RECT *updateRect)

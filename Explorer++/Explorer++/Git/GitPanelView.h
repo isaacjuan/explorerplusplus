@@ -6,12 +6,14 @@
 
 #include "../ViewBase.h"
 #include "Git/GitRepository.h"
+#include <boost/signals2.hpp>
 #include <wil/resource.h>
 #include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
+struct Config;
 class ThemeManager;
 
 class GitPanelViewDelegate
@@ -31,7 +33,7 @@ public:
 class GitPanelView : public ViewBase
 {
 public:
-	GitPanelView(HWND parent, const ThemeManager *themeManager);
+	GitPanelView(HWND parent, const Config *config, const ThemeManager *themeManager);
 
 	void SetDelegate(GitPanelViewDelegate *delegate);
 	void SetWidthRequestedCallback(std::function<void(int width)> callback);
@@ -71,9 +73,12 @@ private:
 	const Git::ChangedFile *GetFile(int index) const;
 	RECT GetListBounds() const;
 	int Scale(int value) const;
+	int GetHeaderHeight() const;
 	void UpdateFont();
+	void OnMainFontChanged();
 	void UpdateLayout();
 
+	const Config *const m_config;
 	const ThemeManager *const m_themeManager;
 	GitPanelViewDelegate *m_delegate = nullptr;
 	std::function<void(int width)> m_widthRequestedCallback;
@@ -90,5 +95,6 @@ private:
 
 	HWND m_refreshButton;
 	HWND m_closeButton;
+	std::vector<boost::signals2::scoped_connection> m_connections;
 	HWND m_list;
 };

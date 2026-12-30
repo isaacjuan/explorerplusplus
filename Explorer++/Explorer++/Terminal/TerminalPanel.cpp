@@ -9,6 +9,7 @@
 #include "../BrowserView.h"
 #include "../Config.h"
 #include "../DarkModeManager.h"
+#include "../FontHelper.h"
 #include "../ShellBrowser/NavigationEvents.h"
 #include "../ShellBrowser/ShellBrowser.h"
 #include "../ShellBrowser/ShellBrowserView.h"
@@ -146,6 +147,8 @@ TerminalPanel::TerminalPanel(TerminalPanelView *view, Browser *browser, AppServi
 		m_config->showTerminal.addObserver(std::bind(&TerminalPanel::OnVisibilityChanged, this)));
 	m_connections.push_back(appServices->GetDarkModeManager()->AddDarkModeStatusChangedObserver(
 		std::bind_front(&TerminalPanel::OnDarkModeChanged, this)));
+	m_connections.push_back(
+		m_config->mainFont.addObserver(std::bind(&TerminalPanel::OnFontChanged, this)));
 	m_connections.push_back(m_browser->AddLifecycleStateChangedObserver(
 		std::bind(&TerminalPanel::OnBrowserStateChanged, this)));
 	m_connections.push_back(appServices->GetNavigationEvents()->AddCommittedObserver(
@@ -214,6 +217,27 @@ void TerminalPanel::OnDarkModeChanged(bool darkMode)
 	{
 		terminal->control->SetDarkMode(darkMode);
 	}
+}
+
+void TerminalPanel::OnFontChanged()
+{
+	for (auto &terminal : m_terminals | std::views::values)
+	{
+		UpdateFont(terminal->control.get());
+	}
+}
+
+void TerminalPanel::UpdateFont(TerminalControl *control) const
+{
+	constexpr int DEFAULT_SIZE = 10;
+
+	// Unlike Consolas, this font isn't available in every version of Windows.
+	static const std::wstring defaultName =
+		IsMonospaceFont(L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas";
+
+	const auto &mainFont = m_config->mainFont.get();
+	control->SetFont(GetMonospaceFontName(m_config, defaultName),
+		mainFont ? mainFont->GetSize() : DEFAULT_SIZE);
 }
 
 void TerminalPanel::OnShellSelected(TerminalShell shell)
@@ -337,6 +361,7 @@ std::unique_ptr<TerminalPanel::Terminal> TerminalPanel::CreateTerminal(TerminalS
 	}
 
 	terminal->control->SetDarkMode(m_darkModeManager->IsDarkModeEnabled());
+	UpdateFont(terminal->control.get());
 	return terminal;
 }
 

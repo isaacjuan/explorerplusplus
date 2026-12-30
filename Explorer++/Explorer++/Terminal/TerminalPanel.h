@@ -37,6 +37,8 @@ private:
 
 	void OnVisibilityChanged();
 	void OnDarkModeChanged(bool darkMode);
+	void OnFontChanged();
+	void UpdateFont(TerminalControl *control) const;
 	void OnBrowserStateChanged();
 
 	bool IsVisible() const;

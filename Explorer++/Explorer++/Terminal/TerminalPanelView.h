@@ -7,10 +7,13 @@
 #include "../ViewBase.h"
 #include "TerminalControl.h"
 #include "TerminalShell.h"
+#include <boost/signals2.hpp>
 #include <wil/resource.h>
 #include <memory>
 #include <string>
+#include <vector>
 
+struct Config;
 class ThemeManager;
 
 class TerminalPanelViewDelegate
@@ -30,7 +33,7 @@ public:
 class TerminalPanelView : public ViewBase
 {
 public:
-	TerminalPanelView(HWND parent, const ThemeManager *themeManager);
+	TerminalPanelView(HWND parent, const Config *config, const ThemeManager *themeManager);
 
 	void SetDelegate(TerminalPanelViewDelegate *delegate);
 	void SetResizeRequestedCallback(std::function<void(int height)> callback);
@@ -64,9 +67,12 @@ private:
 	void OnMouseMove(int y);
 	bool IsOnResizeEdge(int y) const;
 	int Scale(int value) const;
+	int GetHeaderHeight() const;
 	void UpdateFont();
+	void OnMainFontChanged();
 	void UpdateLayout();
 
+	const Config *const m_config;
 	const ThemeManager *const m_themeManager;
 	TerminalPanelViewDelegate *m_delegate = nullptr;
 	std::function<void(int height)> m_resizeRequestedCallback;
@@ -74,5 +80,6 @@ private:
 	std::wstring m_message;
 	HWND m_shellList;
 	HWND m_closeButton;
+	std::vector<boost::signals2::scoped_connection> m_connections;
 	HWND m_scrollBar;
 };

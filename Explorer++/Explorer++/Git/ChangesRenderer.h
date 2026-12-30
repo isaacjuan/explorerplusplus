@@ -14,8 +14,12 @@ namespace Git
 
 struct ChangesStyle
 {
+	// All characters of this font should have the same width.
+	std::wstring fontName = L"Consolas";
+
 	// In twips (1/20 of a point).
 	int fontSize = 180;
+	int characterWidth = 99;
 
 	COLORREF textColor = 0;
 	COLORREF addedColor = 0;

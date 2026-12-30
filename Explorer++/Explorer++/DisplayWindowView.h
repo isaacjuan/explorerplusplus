@@ -85,6 +85,7 @@ private:
 
 	bool IsDetailsPanelVisible() const;
 	void UpdateDetailsPanel();
+	void UpdateDetailsPanelFont();
 	void InvalidateWindow();
 	void OnFontConfigChanged();
 

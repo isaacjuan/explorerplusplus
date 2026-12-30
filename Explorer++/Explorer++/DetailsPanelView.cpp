@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "DetailsPanelView.h"
+#include "FontHelper.h"
 #include "Git/ChangesRenderer.h"
 #include "MarkdownRenderer.h"
 #include "Plugins/TextExtractor.h"
@@ -193,8 +194,9 @@ int DetailsPanelView::Scale(int value) const
 	return DpiCompatibility::GetInstance().ScaleValue(GetHWND(), value);
 }
 
-void DetailsPanelView::SetFont(const LOGFONT &font)
+void DetailsPanelView::SetFont(const LOGFONT &font, const std::wstring &codeFontName)
 {
+	m_codeFontName = codeFontName;
 	m_unscaledFont = font;
 	UpdateFonts();
 }
@@ -203,7 +205,6 @@ void DetailsPanelView::UpdateFonts()
 {
 	LOGFONT font = m_unscaledFont;
 
-	// The size of the font in the settings is meant for a display without scaling.
 	font.lfHeight = Scale(font.lfHeight);
 
 	LOGFONT titleFont = font;
@@ -216,7 +217,10 @@ void DetailsPanelView::UpdateFonts()
 		SetWindowFont(control, m_font.get(), TRUE);
 	}
 
-	// Changing the font of the control removes the formatting.
+	ResetTextColor(m_previewControl);
+	ResetTextColor(m_messageControl);
+
+	// Changing the font of the control also removes the formatting.
 	ShowFormattedText();
 	UpdateLayout();
 }
@@ -248,8 +252,12 @@ void DetailsPanelView::SetPreviewClickedCallback(
 void DetailsPanelView::SetControlText(HWND control, const std::wstring &text)
 {
 	SetWindowText(control, text.c_str());
+	ResetTextColor(control);
+}
 
-	// Changing the text resets its color.
+// Changing the text or font of a control resets the color of the text.
+void DetailsPanelView::ResetTextColor(HWND control)
+{
 	CHARFORMAT format = {};
 	format.cbSize = sizeof(format);
 	format.dwMask = CFM_COLOR;
@@ -285,10 +293,26 @@ void DetailsPanelView::ShowChanges(const std::wstring &title,
 
 void DetailsPanelView::ShowChangesText()
 {
+	// The width is relative to the size of the font.
+	constexpr int MEASURED_SIZE = 1000;
+	LOGFONT measuredFont = {};
+	measuredFont.lfHeight = -MEASURED_SIZE;
+	measuredFont.lfCharSet = DEFAULT_CHARSET;
+	StringCchCopy(measuredFont.lfFaceName, std::size(measuredFont.lfFaceName),
+		m_codeFontName.c_str());
+	wil::unique_hfont font(CreateFontIndirect(&measuredFont));
+	wil::unique_hdc_window hdc = wil::GetDC(GetHWND());
+	auto selectFont = wil::SelectObject(hdc.get(), font.get());
+	SIZE characterSize = {};
+	GetTextExtentPoint32(hdc.get(), L"0", 1, &characterSize);
+
 	bool isDark = IsDark();
+	int fontSize = GetFontSize(m_messageControl);
 	SetRtf(m_messageControl,
 		Git::RenderChangesAsRtf(m_changes,
-			{ .fontSize = GetFontSize(m_messageControl),
+			{ .fontName = m_codeFontName,
+				.fontSize = fontSize,
+				.characterWidth = MulDiv(fontSize, characterSize.cx, MEASURED_SIZE),
 				.textColor = m_themeManager->GetCurrentColorProvider()->GetTextColor(),
 				.addedColor = isDark ? RGB(110, 205, 120) : RGB(20, 115, 45),
 				.deletedColor = isDark ? RGB(255, 125, 115) : RGB(200, 30, 40),
@@ -400,6 +424,7 @@ void DetailsPanelView::ShowPreviewText()
 	// A link has to be readable on a light as well as on a dark background.
 	auto rtf = RenderMarkdownAsRtf(WideToUtf8(m_preview.text),
 		{ .fontName = format.szFaceName,
+			.codeFontName = m_codeFontName,
 			.fontSize = format.yHeight,
 			.textColor = m_themeManager->GetCurrentColorProvider()->GetTextColor(),
 			.linkColor = IsDark() ? RGB(100, 180, 255) : RGB(0, 95, 184),
@@ -524,10 +549,11 @@ void DetailsPanelView::UpdateLayout()
 		remaining.top = (std::max)(client.top + margin,
 			(std::min)(remaining.top, remaining.bottom - minMessageHeight));
 
+		m_layout.details.bottom = (std::min)(m_layout.details.bottom, remaining.top);
 		m_layout.separator = { client.left, remaining.top, client.right, remaining.top + 1 };
 		remaining.top += margin;
 
-		int buttonHeight = Scale(24);
+		int buttonHeight = (std::max)(Scale(24), GetFontHeight(m_titleFont.get()) + Scale(4));
 		RECT row = remaining;
 		row.bottom = row.top + buttonHeight;
 
@@ -538,7 +564,7 @@ void DetailsPanelView::UpdateLayout()
 
 		m_layout.copyButton = remaining;
 		m_layout.copyButton.top = remaining.bottom - buttonHeight;
-		m_layout.copyButton.right = remaining.left + Scale(60);
+		m_layout.copyButton.right = remaining.left + buttonHeight * 5 / 2;
 
 		m_layout.message = remaining;
 		m_layout.message.top = row.bottom + Scale(6);

@@ -4,6 +4,8 @@
 
 #include "stdafx.h"
 #include "TerminalPanelView.h"
+#include "../Config.h"
+#include "../FontHelper.h"
 #include "../ThemeManager.h"
 #include "../../Helper/DpiCompatibility.h"
 #include "../../Helper/WindowHelper.h"
@@ -28,8 +30,10 @@ constexpr ShellListItem SHELL_ITEMS[] = {
 
 }
 
-TerminalPanelView::TerminalPanelView(HWND parent, const ThemeManager *themeManager) :
+TerminalPanelView::TerminalPanelView(HWND parent, const Config *config,
+	const ThemeManager *themeManager) :
 	ViewBase(CreatePanel(parent), nullptr),
+	m_config(config),
 	m_themeManager(themeManager)
 {
 	auto create = [this](const wchar_t *className, const wchar_t *text, DWORD style, WORD id)
@@ -53,6 +57,8 @@ TerminalPanelView::TerminalPanelView(HWND parent, const ThemeManager *themeManag
 	AddSubclass(std::make_unique<WindowSubclass>(GetHWND(),
 		std::bind_front(&TerminalPanelView::WndProc, this)));
 	UpdateFont();
+	m_connections.push_back(
+		m_config->mainFont.addObserver(std::bind(&TerminalPanelView::OnMainFontChanged, this)));
 }
 
 HWND TerminalPanelView::CreatePanel(HWND parent)
@@ -101,11 +107,19 @@ void TerminalPanelView::SetMessage(const std::wstring &message)
 	InvalidateRect(GetHWND(), nullptr, FALSE);
 }
 
+int TerminalPanelView::GetHeaderHeight() const
+{
+	// The height of the list depends on the font.
+	RECT listRect;
+	GetWindowRect(m_shellList, &listRect);
+	return (std::max)(Scale(HEADER_HEIGHT), GetRectHeight(&listRect) + Scale(6));
+}
+
 RECT TerminalPanelView::GetTerminalBounds() const
 {
 	RECT rect;
 	GetClientRect(GetHWND(), &rect);
-	rect.top += Scale(RESIZE_EDGE_SIZE + HEADER_HEIGHT);
+	rect.top += Scale(RESIZE_EDGE_SIZE) + GetHeaderHeight();
 	rect.left += Scale(6);
 	rect.right -= DpiCompatibility::GetInstance().GetSystemMetricsForDpi(SM_CXVSCROLL,
 		DpiCompatibility::GetInstance().GetDpiForWindow(GetHWND()));
@@ -141,8 +155,7 @@ LRESULT TerminalPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 		break;
 
 	case WM_DPICHANGED_AFTERPARENT:
-		UpdateFont();
-		UpdateLayout();
+		OnMainFontChanged();
 		break;
 
 	case WM_ERASEBKGND:
@@ -267,15 +280,15 @@ int TerminalPanelView::Scale(int value) const
 	return DpiCompatibility::GetInstance().ScaleValue(GetHWND(), value);
 }
 
+void TerminalPanelView::OnMainFontChanged()
+{
+	UpdateFont();
+	UpdateLayout();
+}
+
 void TerminalPanelView::UpdateFont()
 {
-	NONCLIENTMETRICS metrics = {};
-	metrics.cbSize = sizeof(metrics);
-	auto &dpiCompatibility = DpiCompatibility::GetInstance();
-	dpiCompatibility.SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics,
-		0, dpiCompatibility.GetDpiForWindow(GetHWND()));
-
-	wil::unique_hfont font(CreateFontIndirect(&metrics.lfMessageFont));
+	auto font = CreateMainFont(m_config, GetHWND());
 	SetWindowFont(m_shellList, font.get(), TRUE);
 	SetWindowFont(m_closeButton, font.get(), TRUE);
 	m_font = std::move(font);
@@ -290,12 +303,12 @@ void TerminalPanelView::UpdateLayout()
 	GetWindowRect(m_shellList, &listRect);
 	int listHeight = GetRectHeight(&listRect);
 	int headerTop = Scale(RESIZE_EDGE_SIZE);
-	int headerHeight = Scale(HEADER_HEIGHT);
+	int headerHeight = GetHeaderHeight();
 	int margin = Scale(6);
 	int buttonSize = Scale(24);
 
 	SetWindowPos(m_shellList, nullptr, margin, headerTop + (headerHeight - listHeight) / 2 - Scale(2),
-		Scale(220), Scale(200), SWP_NOZORDER | SWP_NOACTIVATE);
+		(std::max)(Scale(220), GetFontHeight(m_font.get()) * 12), Scale(200), SWP_NOZORDER | SWP_NOACTIVATE);
 	SetWindowPos(m_closeButton, nullptr, client.right - margin - buttonSize,
 		headerTop + (headerHeight - buttonSize) / 2 - Scale(2), buttonSize, buttonSize,
 		SWP_NOZORDER | SWP_NOACTIVATE);

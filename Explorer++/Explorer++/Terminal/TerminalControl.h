@@ -49,6 +49,9 @@ public:
 	void SetVisible(bool visible);
 	void SetDarkMode(bool darkMode);
 
+	// The size is in points.
+	void SetFont(const std::wstring &name, int size);
+
 	void ShowOutput(const std::wstring &text);
 
 	void OnScrollBarMoved(int request);
@@ -81,6 +84,7 @@ private:
 	void ScrollTo(int top);
 	void UpdateScrollBar();
 	void UpdateTheme();
+	void UpdateSize();
 
 	static inline TerminalControl *s_controls[MAX_CONTROLS] = {};
 
@@ -91,6 +95,8 @@ private:
 	const int m_slot;
 	const Callbacks m_callbacks;
 	bool m_darkMode = true;
+	std::wstring m_fontName = L"Consolas";
+	int m_fontSize = 10;
 	bool m_ignoreCharacter = false;
 	bool m_altCombinationUsed = false;
 	wchar_t m_highSurrogate = 0;
