@@ -32,6 +32,7 @@
       "default-features": false,
       "features": [ "pcre2" ]
     },
+    "libssh2",
     "lua",
     "magic-enum",
     "md4c",

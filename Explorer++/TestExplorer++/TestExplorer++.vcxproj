@@ -426,6 +426,8 @@
     <ClCompile Include="AiClientTest.cpp" />
     <ClCompile Include="FilesApiTest.cpp" />
     <ClCompile Include="GitRepositoryTest.cpp" />
+    <ClCompile Include="HostKeyStoreTest.cpp" />
+    <ClCompile Include="SshUrlTest.cpp" />
     <ClCompile Include="HttpClientTest.cpp" />
     <ClCompile Include="MarkdownRendererTest.cpp" />
     <ClCompile Include="ChangesRendererTest.cpp" />
