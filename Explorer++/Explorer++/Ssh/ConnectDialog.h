@@ -45,6 +45,7 @@ private:
 	ConnectDialog(const ResourceLoader *resourceLoader, HWND parent, ConnectedServer *result);
 	~ConnectDialog();
 
+	void OnServerSelected();
 	void OnConnect();
 	void OnAttemptFinished();
 	void OnUnknownHostKey(const ServerKey &serverKey);

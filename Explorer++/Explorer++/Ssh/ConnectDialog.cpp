@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "ConnectDialog.h"
 #include "MainResource.h"
+#include "ServerList.h"
 #include "SshUrl.h"
 #include "../Helper/StringHelper.h"
 #include "../Helper/WindowHelper.h"
@@ -19,6 +20,10 @@ namespace Ssh
 struct ConnectDialog::Attempt
 {
 	ConnectRequest request;
+
+	// Saved once the user is signed in. It doesn't contain the password.
+	Url url;
+
 	std::stop_source stopSource;
 
 	std::mutex mutex;
@@ -29,19 +34,24 @@ struct ConnectDialog::Attempt
 namespace
 {
 
+std::filesystem::path GetFolder(REFKNOWNFOLDERID folderId)
+{
+	wil::unique_cotaskmem_string path;
+	return SUCCEEDED(SHGetKnownFolderPath(folderId, 0, nullptr, &path))
+		? std::filesystem::path(path.get())
+		: std::filesystem::path();
+}
+
+ServerList CreateServerList()
+{
+	return ServerList(GetFolder(FOLDERID_RoamingAppData) / L"Explorer++" / L"ssh_servers");
+}
+
 // The keys the user has confirmed. The file of OpenSSH is only read.
 HostKeyStore CreateHostKeyStore()
 {
-	auto getFolder = [](REFKNOWNFOLDERID folderId)
-	{
-		wil::unique_cotaskmem_string path;
-		return SUCCEEDED(SHGetKnownFolderPath(folderId, 0, nullptr, &path))
-			? std::filesystem::path(path.get())
-			: std::filesystem::path();
-	};
-
-	return HostKeyStore(getFolder(FOLDERID_RoamingAppData) / L"Explorer++" / L"known_hosts",
-		getFolder(FOLDERID_Profile) / L".ssh" / L"known_hosts");
+	return HostKeyStore(GetFolder(FOLDERID_RoamingAppData) / L"Explorer++" / L"known_hosts",
+		GetFolder(FOLDERID_Profile) / L".ssh" / L"known_hosts");
 }
 
 std::wstring GetUrlErrorText(UrlError error)
@@ -139,7 +149,25 @@ ConnectDialog::~ConnectDialog()
 
 INT_PTR ConnectDialog::OnInitDialog()
 {
-	SetFocus(GetDlgItem(m_hDlg, IDC_CONNECT_SSH_ADDRESS));
+	HWND address = GetDlgItem(m_hDlg, IDC_CONNECT_SSH_ADDRESS);
+
+	for (const auto &server : CreateServerList().Load())
+	{
+		ComboBox_AddString(address, server.c_str());
+	}
+
+	// With the server that was used last filled in, only the password is left to type.
+	if (ComboBox_GetCount(address) > 0)
+	{
+		ComboBox_SetCurSel(address, 0);
+		OnServerSelected();
+		SetFocus(GetDlgItem(m_hDlg, IDC_CONNECT_SSH_PASSWORD));
+	}
+	else
+	{
+		SetFocus(address);
+	}
+
 	CenterWindow(GetParent(m_hDlg), m_hDlg);
 	return 0;
 }
@@ -150,6 +178,13 @@ INT_PTR ConnectDialog::OnCommand(WPARAM wParam, LPARAM lParam)
 
 	switch (LOWORD(wParam))
 	{
+	case IDC_CONNECT_SSH_ADDRESS:
+		if (HIWORD(wParam) == CBN_SELCHANGE)
+		{
+			OnServerSelected();
+		}
+		break;
+
 	case IDOK:
 		OnConnect();
 		break;
@@ -160,6 +195,29 @@ INT_PTR ConnectDialog::OnCommand(WPARAM wParam, LPARAM lParam)
 	}
 
 	return 0;
+}
+
+void ConnectDialog::OnServerSelected()
+{
+	HWND address = GetDlgItem(m_hDlg, IDC_CONNECT_SSH_ADDRESS);
+	int index = ComboBox_GetCurSel(address);
+
+	if (index == CB_ERR)
+	{
+		return;
+	}
+
+	// The text of the control is only updated after the notification, so the list is used.
+	std::wstring server(ComboBox_GetLBTextLen(address, index) + 1, L'\0');
+	ComboBox_GetLBText(address, index, server.data());
+	auto parsed = ParseUrl(server.c_str());
+
+	if (const auto *url = std::get_if<Url>(&parsed))
+	{
+		SetDlgItemText(m_hDlg, IDC_CONNECT_SSH_USER, url->user.c_str());
+	}
+
+	SetDlgItemText(m_hDlg, IDC_CONNECT_SSH_PASSWORD, L"");
 }
 
 INT_PTR ConnectDialog::OnClose()
@@ -218,6 +276,8 @@ void ConnectDialog::OnConnect()
 	attempt->request.host = WideToUtf8(url.host);
 	attempt->request.port = url.port;
 	attempt->request.password = Secret(WideToUtf8(password));
+	attempt->url = url;
+	attempt->url.user = user;
 	attempt->dialog = m_hDlg;
 	SecureZeroMemory(password.data(), password.size() * sizeof(wchar_t));
 
@@ -274,6 +334,9 @@ void ConnectDialog::OnAttemptFinished()
 
 		return;
 	}
+
+	// A list that can't be written doesn't keep the user from connecting.
+	CreateServerList().Add(attempt->url);
 
 	m_result->connection = std::move(std::get<std::unique_ptr<Connection>>(result));
 	m_result->name =

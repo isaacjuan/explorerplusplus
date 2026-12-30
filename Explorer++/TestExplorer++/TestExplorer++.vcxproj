@@ -428,6 +428,7 @@
     <ClCompile Include="GitRepositoryTest.cpp" />
     <ClCompile Include="HostKeyStoreTest.cpp" />
     <ClCompile Include="RemoteFileTextTest.cpp" />
+    <ClCompile Include="ServerListTest.cpp" />
     <ClCompile Include="SshConnectionTest.cpp" />
     <ClCompile Include="SshUrlTest.cpp" />
     <ClCompile Include="HttpClientTest.cpp" />
