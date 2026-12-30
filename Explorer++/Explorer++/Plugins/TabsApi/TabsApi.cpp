@@ -109,7 +109,7 @@ std::optional<Plugins::TabsApi::Tab> Plugins::TabsApi::GetActive()
 		return std::nullopt;
 	}
 
-	const auto *tabInternal = browser->GetActiveShellBrowser()->GetTab();
+	const auto *tabInternal = browser->GetActiveTabBar()->MaybeGetSelectedTab();
 
 	if (!tabInternal)
 	{

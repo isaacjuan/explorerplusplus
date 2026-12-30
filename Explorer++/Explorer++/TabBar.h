@@ -68,6 +68,7 @@ public:
 	void SelectAdjacentTab(SelectionDirection selectionDirection);
 	void SelectTabAtIndex(int index);
 	Tab &GetSelectedTab() const;
+	Tab *MaybeGetSelectedTab() const;
 	int GetSelectedTabIndex() const;
 	bool IsTabSelected(const Tab &tab) const;
 	Tab &GetTabByIndex(int index) const;

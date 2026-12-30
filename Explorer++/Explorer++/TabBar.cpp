@@ -546,6 +546,14 @@ Tab &TabBar::GetSelectedTab() const
 	return GetTabByIndex(index);
 }
 
+// Unlike GetSelectedTab(), this can be called when there might not be any tabs (e.g. while the browser
+// is being created or closed).
+Tab *TabBar::MaybeGetSelectedTab() const
+{
+	auto index = m_view->MaybeGetSelectedIndex();
+	return index ? &GetTabByIndex(*index) : nullptr;
+}
+
 int TabBar::GetSelectedTabIndex() const
 {
 	return m_view->GetSelectedIndex();
