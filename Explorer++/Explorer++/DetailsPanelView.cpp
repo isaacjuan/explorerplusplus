@@ -293,10 +293,11 @@ void DetailsPanelView::ShowChanges(const std::wstring &title,
 
 void DetailsPanelView::ShowChangesText()
 {
-	// The width is relative to the size of the font.
-	constexpr int MEASURED_SIZE = 1000;
+	constexpr int TWIPS_PER_INCH = 1440;
+	int fontSize = GetFontSize(m_messageControl);
+	int dpi = static_cast<int>(DpiCompatibility::GetInstance().GetDpiForWindow(GetHWND()));
 	LOGFONT measuredFont = {};
-	measuredFont.lfHeight = -MEASURED_SIZE;
+	measuredFont.lfHeight = -MulDiv(fontSize, dpi, TWIPS_PER_INCH);
 	measuredFont.lfCharSet = DEFAULT_CHARSET;
 	StringCchCopy(measuredFont.lfFaceName, std::size(measuredFont.lfFaceName),
 		m_codeFontName.c_str());
@@ -307,12 +308,11 @@ void DetailsPanelView::ShowChangesText()
 	GetTextExtentPoint32(hdc.get(), L"0", 1, &characterSize);
 
 	bool isDark = IsDark();
-	int fontSize = GetFontSize(m_messageControl);
 	SetRtf(m_messageControl,
 		Git::RenderChangesAsRtf(m_changes,
 			{ .fontName = m_codeFontName,
 				.fontSize = fontSize,
-				.characterWidth = MulDiv(fontSize, characterSize.cx, MEASURED_SIZE),
+				.characterWidth = MulDiv(characterSize.cx, TWIPS_PER_INCH, dpi),
 				.textColor = m_themeManager->GetCurrentColorProvider()->GetTextColor(),
 				.addedColor = isDark ? RGB(110, 205, 120) : RGB(20, 115, 45),
 				.deletedColor = isDark ? RGB(255, 125, 115) : RGB(200, 30, 40),

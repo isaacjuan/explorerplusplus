@@ -22,8 +22,8 @@ const std::vector<ChangedLine> CHANGES = { { ChangedLineType::Section, L"@@ -99,
 
 TEST(ChangesRendererTest, Rtf)
 {
-	auto rtf = RenderChangesAsRtf(CHANGES,
-		{ .addedColor = RGB(1, 2, 3), .deletedColor = RGB(4, 5, 6) });
+	auto rtf =
+		RenderChangesAsRtf(CHANGES, { .addedColor = RGB(1, 2, 3), .deletedColor = RGB(4, 5, 6) });
 
 	EXPECT_THAT(rtf, StartsWith("{\\rtf1"));
 	EXPECT_THAT(rtf, HasSubstr("Consolas"));
@@ -32,8 +32,18 @@ TEST(ChangesRendererTest, Rtf)
 	// The numbers are aligned, no matter how many digits they have.
 	EXPECT_THAT(rtf, HasSubstr("\\cf4 @@ -99,2 +99,2 @@\\par"));
 	EXPECT_THAT(rtf, HasSubstr("\\cf5  99  99 \\cf1  int a;\\par"));
-	EXPECT_THAT(rtf, HasSubstr("\\cf5 100     \\cf3 -\\tab if (b) \\{ \\\\\\par"));
-	EXPECT_THAT(rtf, HasSubstr("\\cf5     100 \\cf2 +\\tab if (\\u233?) \\{}"));
+	EXPECT_THAT(rtf, HasSubstr("\\cf5 100     \\cf3 -    if (b) \\{ \\\\\\par"));
+	EXPECT_THAT(rtf, HasSubstr("\\cf5     100 \\cf2 +    if (\\u233?) \\{}"));
+}
+
+TEST(ChangesRendererTest, Tabs)
+{
+	auto rtf = RenderChangesAsRtf({ { ChangedLineType::Added, L"\tif\t(a)", 0, 1 },
+									  { ChangedLineType::Added, L"abcd\te", 0, 2 } },
+		{});
+	EXPECT_NE(rtf.find("+    if  (a)"), std::string::npos);
+	EXPECT_NE(rtf.find("+abcd    e"), std::string::npos);
+	EXPECT_EQ(rtf.find("\\tab"), std::string::npos);
 }
 
 TEST(ChangesRendererTest, Text)

@@ -16,9 +16,6 @@ namespace
 
 constexpr int TAB_SIZE = 4;
 
-// Rich edit controls support up to 32 tab stops in a paragraph.
-constexpr int NUM_TAB_STOPS = 30;
-
 // The position in the color table.
 int GetColorIndex(ChangedLineType type)
 {
@@ -56,6 +53,27 @@ std::wstring GetPrefix(ChangedLineType type)
 	}
 }
 
+// The width of a character is rounded to pixels in a way that depends on the font and its size. So tab
+// stops wouldn't always match the text.
+std::wstring ExpandTabs(const std::wstring &text)
+{
+	std::wstring expanded;
+
+	for (wchar_t character : text)
+	{
+		if (character == '\t')
+		{
+			expanded.append(TAB_SIZE - expanded.size() % TAB_SIZE, ' ');
+		}
+		else
+		{
+			expanded += character;
+		}
+	}
+
+	return expanded;
+}
+
 std::string FormatLineNumber(int number, int width)
 {
 	return number > 0 ? std::format("{:>{}}", number, width) : std::string(width, ' ');
@@ -79,11 +97,6 @@ std::string RenderChangesAsRtf(const std::vector<ChangedLine> &lines, const Chan
 	int prefixWidth = 2 * numberWidth + 3;
 	auto numberedParagraph =
 		std::format("\\pard\\fi-{}\\li{}", getWidth(prefixWidth), getWidth(prefixWidth));
-
-	for (int i = 1; i <= NUM_TAB_STOPS; i++)
-	{
-		numberedParagraph += std::format("\\tx{}", getWidth(prefixWidth + i * TAB_SIZE));
-	}
 
 	auto rtf = std::format("{{\\rtf1\\ansi\\deff0\\uc1{{\\fonttbl{{\\f0\\fmodern {};}}}}"
 						   "{{\\colortbl;{}{}{}{}{}}}\n\\f0\\fs{} ",
@@ -118,7 +131,7 @@ std::string RenderChangesAsRtf(const std::vector<ChangedLine> &lines, const Chan
 
 		bool isBold = line.type == ChangedLineType::File;
 		rtf += std::format("\\cf{} {}{}{}", GetColorIndex(line.type), isBold ? "\\b " : "",
-			EscapeForRtf(GetPrefix(line.type) + line.text), isBold ? "\\b0 " : "");
+			EscapeForRtf(GetPrefix(line.type) + ExpandTabs(line.text)), isBold ? "\\b0 " : "");
 	}
 
 	return rtf + "}";
