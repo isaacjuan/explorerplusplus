@@ -6,6 +6,7 @@
 #include "DetailsPanelView.h"
 #include "FontHelper.h"
 #include "Git/ChangesRenderer.h"
+#include "HexDump.h"
 #include "MarkdownRenderer.h"
 #include "Plugins/TextExtractor.h"
 #include "Runtime.h"
@@ -29,6 +30,31 @@ namespace
 
 constexpr size_t MAX_TEXT_SIZE = 4000;
 constexpr size_t MAX_MARKDOWN_SIZE = 32 * 1024;
+constexpr DWORD MAX_BINARY_SIZE = 4 * 1024;
+
+// Returns the start of a file, or nothing if it can't be read.
+std::string ReadStartOfFile(const std::wstring &path)
+{
+	wil::unique_hfile file(CreateFile(path.c_str(), GENERIC_READ,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+		FILE_ATTRIBUTE_NORMAL, nullptr));
+
+	if (!file || GetFileType(file.get()) != FILE_TYPE_DISK)
+	{
+		return {};
+	}
+
+	std::string data(MAX_BINARY_SIZE, '\0');
+	DWORD read = 0;
+
+	if (!ReadFile(file.get(), data.data(), MAX_BINARY_SIZE, &read, nullptr))
+	{
+		return {};
+	}
+
+	data.resize(read);
+	return data;
+}
 
 bool IsMarkdownFile(const std::wstring &path)
 {
@@ -103,7 +129,7 @@ LRESULT DetailsPanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
 	{
 	case WM_SIZE:
 		// The width of a table is fixed.
-		if (m_preview.isMarkdown && LOWORD(lParam) > 0 && LOWORD(lParam) != m_previewTextWidth)
+		if ((m_preview.isMarkdown || !m_preview.binary.empty()) && LOWORD(lParam) > 0 && LOWORD(lParam) != m_previewTextWidth)
 		{
 			ShowPreviewText();
 		}
@@ -232,7 +258,7 @@ void DetailsPanelView::OnThemeChanged()
 
 void DetailsPanelView::ShowFormattedText()
 {
-	if (m_preview.isMarkdown)
+	if (m_preview.isMarkdown || !m_preview.binary.empty())
 	{
 		ShowPreviewText();
 	}
@@ -381,7 +407,9 @@ void DetailsPanelView::LoadPreview()
 	RECT rect;
 	GetClientRect(GetHWND(), &rect);
 
-	SIZE size = { (std::max)(GetRectWidth(&rect), 64), (std::max)(GetMaxPreviewHeight(), 64) };
+	int height = IsRectEmpty(&m_layout.header) ? GetRectHeight(&rect)
+											   : GetRectHeight(&rect) - m_layout.header.bottom;
+	SIZE size = { (std::max)(GetRectWidth(&rect), 64), (std::max)(height, 64) };
 	LoadPreviewAsync(m_weakPtrFactory.GetWeakPtr(), m_runtime, m_previewPath, size, m_previewId);
 }
 
@@ -405,6 +433,12 @@ concurrencpp::null_result DetailsPanelView::LoadPreviewAsync(WeakPtr<DetailsPane
 void DetailsPanelView::ShowPreviewText()
 {
 	SetRtf(m_previewControl, "");
+
+	if (!m_preview.binary.empty())
+	{
+		ShowBinaryPreview();
+		return;
+	}
 
 	if (!m_preview.isMarkdown)
 	{
@@ -433,6 +467,48 @@ void DetailsPanelView::ShowPreviewText()
 	SetRtf(m_previewControl, rtf);
 }
 
+// Shows the bytes of a file in a font in which they line up.
+void DetailsPanelView::ShowBinaryPreview()
+{
+	CHARFORMAT2 format = {};
+	format.cbSize = sizeof(format);
+	SendMessage(m_previewControl, EM_GETCHARFORMAT, SCF_DEFAULT, reinterpret_cast<LPARAM>(&format));
+
+	int dpi = static_cast<int>(DpiCompatibility::GetInstance().GetDpiForWindow(GetHWND()));
+	LOGFONT measuredFont = {};
+	measuredFont.lfHeight = -MulDiv(format.yHeight, dpi, 1440);
+	measuredFont.lfCharSet = DEFAULT_CHARSET;
+	StringCchCopy(measuredFont.lfFaceName, std::size(measuredFont.lfFaceName),
+		m_codeFontName.c_str());
+	wil::unique_hfont font(CreateFontIndirect(&measuredFont));
+	wil::unique_hdc_window hdc = wil::GetDC(GetHWND());
+	auto selectFont = wil::SelectObject(hdc.get(), font.get());
+	SIZE characterSize = {};
+	GetTextExtentPoint32(hdc.get(), L"0", 1, &characterSize);
+
+	RECT client;
+	GetClientRect(GetHWND(), &client);
+	m_previewTextWidth = GetRectWidth(&client);
+	int width = m_previewTextWidth - Scale(20) - GetSystemMetrics(SM_CXVSCROLL) - Scale(4);
+	auto text = FormatHexDump(m_preview.binary,
+		GetHexBytesPerLine(width / (std::max)(static_cast<int>(characterSize.cx), 1)));
+
+	if (m_preview.binary.size() == MAX_BINARY_SIZE)
+	{
+		text += L"\u2026";
+	}
+
+	SetWindowText(m_previewControl, text.c_str());
+
+	CHARFORMAT2 codeFormat = {};
+	codeFormat.cbSize = sizeof(codeFormat);
+	codeFormat.dwMask = CFM_FACE;
+	StringCchCopy(codeFormat.szFaceName, std::size(codeFormat.szFaceName), m_codeFontName.c_str());
+	SendMessage(m_previewControl, EM_SETCHARFORMAT, SCF_ALL,
+		reinterpret_cast<LPARAM>(&codeFormat));
+	ResetTextColor(m_previewControl);
+}
+
 DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path, SIZE size)
 {
 	Preview preview;
@@ -456,6 +532,12 @@ DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path
 
 	if (!isOffline)
 	{
+		if (auto start = ReadStartOfFile(path); IsBinaryData(start))
+		{
+			preview.binary = std::move(start);
+			return preview;
+		}
+
 		preview.isMarkdown = IsMarkdownFile(path);
 		preview.text = Utf8ToWide(Plugins::ExtractText(path,
 			{ .maxBytes = preview.isMarkdown ? MAX_MARKDOWN_SIZE : MAX_TEXT_SIZE,
@@ -468,45 +550,6 @@ DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path
 	return preview;
 }
 
-int DetailsPanelView::GetPreviewTextHeight(int width) const
-{
-	// The number of lines depends on the width, as long lines are wrapped.
-	SetWindowPos(m_previewControl, nullptr, 0, 0, width, GetMaxPreviewHeight(),
-		SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-
-	POINTL first = {};
-	POINTL last = {};
-
-	// Unlike the length of the window text, this counts a line break as a single character.
-	GETTEXTLENGTHEX options = { GTL_NUMCHARS, 1200 };
-	auto length = SendMessage(m_previewControl, EM_GETTEXTLENGTHEX,
-		reinterpret_cast<WPARAM>(&options), 0);
-	SendMessage(m_previewControl, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&first), 0);
-
-	// The control has to lay out all of the text up to the position that's requested, which is slow for
-	// a long text. The start is usually enough to know that the maximum height will be reached.
-	constexpr LRESULT START_LENGTH = 3000;
-
-	for (LRESULT position : { (std::min)(length, START_LENGTH), length })
-	{
-		SendMessage(m_previewControl, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&last), position);
-
-		if (last.y - first.y >= GetMaxPreviewHeight())
-		{
-			break;
-		}
-	}
-
-	return last.y - first.y + Scale(24);
-}
-
-int DetailsPanelView::GetMaxPreviewHeight() const
-{
-	RECT rect;
-	GetClientRect(GetHWND(), &rect);
-	return GetRectHeight(&rect) * (m_hasMessage ? 30 : 50) / 100;
-}
-
 void DetailsPanelView::UpdateLayout()
 {
 	RECT client;
@@ -514,31 +557,47 @@ void DetailsPanelView::UpdateLayout()
 
 	int margin = Scale(10);
 	RECT remaining = client;
-	InflateRect(&remaining, -margin, -margin);
+	InflateRect(&remaining, -margin, 0);
 	m_layout = {};
 
-	bool showPreviewText = !m_preview.text.empty();
-
-	if (m_preview.bitmap || showPreviewText)
+	// The description is at the top and only takes the height it needs.
 	{
-		// The preview can be less high than the space that's available.
-		RECT bitmapRect = GetPreviewBitmapRect();
-		int height = m_preview.bitmap ? GetRectHeight(&bitmapRect)
-									  : GetPreviewTextHeight(GetRectWidth(&remaining));
+		wil::unique_hdc_window hdc = wil::GetDC(GetHWND());
+		RECT bounds = remaining;
+		bounds.top += Scale(6);
+		int height = 0;
+		DrawDetails(hdc.get(), bounds, DT_CALCRECT, &height);
+
+		if (height > 0)
+		{
+			m_layout.details = bounds;
+			m_layout.details.bottom =
+				bounds.top + (std::min)(height, GetRectHeight(&client) / 2);
+			m_layout.header = { client.left, client.top, client.right,
+				m_layout.details.bottom + Scale(6) };
+			remaining.top = m_layout.header.bottom;
+		}
+	}
+
+	remaining.top += Scale(6);
+	remaining.bottom -= Scale(6);
+
+	// The preview fills the space that's left. A message below it gets the larger part.
+	bool showPreviewText = !m_preview.text.empty() || !m_preview.binary.empty();
+
+	if ((m_preview.bitmap || showPreviewText) && remaining.bottom > remaining.top)
+	{
 		m_layout.preview = remaining;
-		m_layout.preview.bottom = remaining.top + (std::min)(height, GetMaxPreviewHeight());
+
+		if (m_hasMessage)
+		{
+			m_layout.preview.bottom = remaining.top + GetRectHeight(&remaining) * 2 / 5;
+		}
 
 		remaining.top = m_layout.preview.bottom + margin;
 	}
 
-	{
-		wil::unique_hdc_window hdc = wil::GetDC(GetHWND());
-		int height = 0;
-		DrawDetails(hdc.get(), remaining, DT_CALCRECT, &height);
-		m_layout.details = remaining;
-		m_layout.details.bottom = (std::min)(remaining.top + height, remaining.bottom);
-		remaining.top = m_layout.details.bottom + margin;
-	}
+	remaining.bottom = client.bottom - margin;
 
 	// Without a minimum height, the text of the message couldn't be read.
 	bool showMessage = m_hasMessage && GetRectWidth(&remaining) > 0;
@@ -549,7 +608,7 @@ void DetailsPanelView::UpdateLayout()
 		remaining.top = (std::max)(client.top + margin,
 			(std::min)(remaining.top, remaining.bottom - minMessageHeight));
 
-		m_layout.details.bottom = (std::min)(m_layout.details.bottom, remaining.top);
+		m_layout.preview.bottom = (std::min)(m_layout.preview.bottom, remaining.top);
 		m_layout.separator = { client.left, remaining.top, client.right, remaining.top + 1 };
 		remaining.top += margin;
 
@@ -615,6 +674,18 @@ void DetailsPanelView::OnPaint()
 		SetBkMode(hdc.get(), TRANSPARENT);
 		SetTextColor(hdc.get(), colors->GetTextColor());
 
+		// The description has another background, so that it's apart from the preview.
+		if (!IsRectEmpty(&m_layout.header))
+		{
+			LOGBRUSH background = {};
+			GetObject(colors->GetBackgroundBrush(), sizeof(background), &background);
+			int change = IsDark() ? 18 : -18;
+			auto shade = [change](int value) { return std::clamp(value + change, 0, 255); };
+			wil::unique_hbrush headerBrush(CreateSolidBrush(RGB(shade(GetRValue(background.lbColor)),
+				shade(GetGValue(background.lbColor)), shade(GetBValue(background.lbColor)))));
+			FillRect(hdc.get(), &m_layout.header, headerBrush.get());
+		}
+
 		if (m_preview.bitmap)
 		{
 			DrawPreviewBitmap(hdc.get());
@@ -637,28 +708,48 @@ void DetailsPanelView::OnPaint()
 	EndPaint(GetHWND(), &ps);
 }
 
-// Draws the details or, if additionalFormat contains DT_CALCRECT, only determines their height.
+// Draws the details or, if additionalFormat contains DT_CALCRECT, only determines their height. The
+// first line is the title; the others are joined, so that they take as little room as possible.
 void DetailsPanelView::DrawDetails(HDC hdc, RECT rect, UINT additionalFormat, int *height) const
 {
-	int top = rect.top;
+	std::wstring title;
+	std::wstring others;
 
 	for (size_t i = 0; i < m_details.size(); i++)
 	{
-		if (m_details[i].empty())
+		if (i == 0)
+		{
+			title = m_details[i];
+		}
+		else if (!m_details[i].empty())
+		{
+			// A line is only broken between the items, not within one.
+			auto item = m_details[i];
+			std::ranges::replace(item, L' ', L'\u00a0');
+			others += (others.empty() ? L"" : L"  \u00b7  ") + item;
+		}
+	}
+
+	int top = rect.top;
+
+	for (const auto &[text, font] :
+		{ std::pair{ &title, m_titleFont.get() }, std::pair{ &others, m_font.get() } })
+	{
+		if (text->empty())
 		{
 			continue;
 		}
 
-		auto selectFont = wil::SelectObject(hdc, i == 0 ? m_titleFont.get() : m_font.get());
+		auto selectFont = wil::SelectObject(hdc, font);
 		constexpr UINT format = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
 
 		RECT lineRect = { rect.left, top, rect.right, rect.bottom };
 		RECT measuredRect = lineRect;
-		DrawText(hdc, m_details[i].c_str(), -1, &measuredRect, format | DT_CALCRECT);
+		DrawText(hdc, text->c_str(), -1, &measuredRect, format | DT_CALCRECT);
 
 		if (WI_IsFlagClear(additionalFormat, DT_CALCRECT))
 		{
-			DrawText(hdc, m_details[i].c_str(), -1, &lineRect, format);
+			DrawText(hdc, text->c_str(), -1, &lineRect, format);
 		}
 
 		top = measuredRect.bottom + Scale(2);
@@ -680,18 +771,17 @@ RECT DetailsPanelView::GetPreviewBitmapRect() const
 		return {};
 	}
 
-	RECT client;
-	GetClientRect(GetHWND(), &client);
-	int margin = Scale(10);
-	int maxWidth = (std::max)(1, GetRectWidth(&client) - 2 * margin);
-	int maxHeight = (std::max)(1, GetMaxPreviewHeight());
+	const RECT &area = m_layout.preview;
+	int maxWidth = (std::max)(1, static_cast<int>(GetRectWidth(&area)));
+	int maxHeight = (std::max)(1, static_cast<int>(GetRectHeight(&area)));
 
 	double scale = (std::min)({ 1.0, static_cast<double>(maxWidth) / info.bmWidth,
 		static_cast<double>(maxHeight) / info.bmHeight });
 	int width = (std::max)(1, static_cast<int>(info.bmWidth * scale));
 	int height = (std::max)(1, static_cast<int>(info.bmHeight * scale));
-	int left = margin + (maxWidth - width) / 2;
-	return { left, margin, left + width, margin + height };
+	int left = area.left + (maxWidth - width) / 2;
+	int top = area.top + (maxHeight - height) / 2;
+	return { left, top, left + width, top + height };
 }
 
 void DetailsPanelView::DrawPreviewBitmap(HDC hdc) const

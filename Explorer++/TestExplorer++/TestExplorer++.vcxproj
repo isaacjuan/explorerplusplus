@@ -426,6 +426,7 @@
     <ClCompile Include="AiClientTest.cpp" />
     <ClCompile Include="FilesApiTest.cpp" />
     <ClCompile Include="GitRepositoryTest.cpp" />
+    <ClCompile Include="HexDumpTest.cpp" />
     <ClCompile Include="HostKeyStoreTest.cpp" />
     <ClCompile Include="RemoteFileTextTest.cpp" />
     <ClCompile Include="RemoteOperationsTest.cpp" />

@@ -6,6 +6,7 @@
 #include "RemoteFilePanel.h"
 #include "../AppServices.h"
 #include "../Browser.h"
+#include "../HexDump.h"
 #include "../ShellBrowser/NavigationEvents.h"
 #include "../ShellBrowser/ShellBrowser.h"
 #include "../ShellBrowser/ShellBrowserView.h"
@@ -51,8 +52,9 @@ constexpr size_t MAX_PREVIEW_TEXT_SIZE = 64 * 1024;
 constexpr uint64_t MAX_PREVIEW_IMAGE_SIZE = 10 * 1024 * 1024;
 
 // Saves the part of a file that's needed for its preview. Returns false if there's nothing to show.
+// The name of the file is changed if the content turns out not to be text.
 bool SavePreview(RemoteFiles &files, const std::string &remotePath,
-	const std::filesystem::path &localFile, PreviewKind kind, const std::function<bool()> &isWanted)
+	std::filesystem::path &localFile, PreviewKind kind, const std::function<bool()> &isWanted)
 {
 	bool isImage = kind == PreviewKind::Image;
 	size_t limit = isImage ? static_cast<size_t>(MAX_PREVIEW_IMAGE_SIZE) : MAX_PREVIEW_TEXT_SIZE;
@@ -80,13 +82,13 @@ bool SavePreview(RemoteFiles &files, const std::string &remotePath,
 
 	if (!isImage)
 	{
-		if (content.find('\0') != std::string::npos)
+		if (IsBinaryData(content))
 		{
-			return false;
+			// No program is registered for this type, so none reads the content.
+			localFile.replace_filename(L"preview.eppbin");
 		}
-
 		// Cutting within a character would spoil the whole text.
-		if (auto end = content.rfind('\n'); truncated && end != std::string::npos)
+		else if (auto end = content.rfind('\n'); truncated && end != std::string::npos)
 		{
 			content.resize(end + 1);
 		}
@@ -350,9 +352,12 @@ void RemoteFilePanel::OnSelectionChanged(const std::vector<int> &indices)
 
 	auto localFile = folder / GetPreviewFileName(name);
 	m_connection->Post(
-		[this, results = m_results, latest = m_previewRequest, request, kind, lines, localFile,
+		[this, results = m_results, latest = m_previewRequest, request, kind, lines,
+			requestedFile = localFile,
 			remotePath = AppendRemoteName(m_path, file.name)](RemoteFiles *files)
 		{
+			auto localFile = requestedFile;
+
 			if (files
 				&& SavePreview(*files, remotePath, localFile, kind,
 					[&] { return latest->load() == request; }))

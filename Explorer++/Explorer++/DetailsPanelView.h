@@ -28,7 +28,7 @@ public:
 	// The first line is shown as a title.
 	void SetDetails(const std::vector<std::wstring> &lines);
 
-	// Shows a thumbnail of the file or, if it doesn't have one, the start of its text. An empty path
+	// Shows a thumbnail of the file or, if it doesn't have one, the start of its text or of its bytes. An empty path
 	// removes the preview.
 	void SetPreviewFile(const std::wstring &path);
 
@@ -51,12 +51,16 @@ private:
 		wil::unique_hbitmap bitmap;
 		std::wstring text;
 		bool isMarkdown = false;
+
+		// The start of a file that isn't text.
+		std::string binary;
 	};
 
 	struct Layout
 	{
-		RECT preview = {};
+		RECT header = {};
 		RECT details = {};
+		RECT preview = {};
 		RECT separator = {};
 		RECT messageTitle = {};
 		RECT copyButton = {};
@@ -90,8 +94,6 @@ private:
 	void SetControlText(HWND control, const std::wstring &text);
 	void ResetTextColor(HWND control);
 	void UpdateLayout();
-	int GetPreviewTextHeight(int width) const;
-	int GetMaxPreviewHeight() const;
 
 	void LoadPreview();
 	static concurrencpp::null_result LoadPreviewAsync(WeakPtr<DetailsPanelView> weakSelf,
@@ -99,6 +101,7 @@ private:
 	static Preview ReadPreview(const std::wstring &path, SIZE size);
 	void ClearPreview();
 	void ShowPreviewText();
+	void ShowBinaryPreview();
 	void ShowChangesText();
 	void ShowFormattedText();
 	void SetRtf(HWND control, const std::string &rtf);
