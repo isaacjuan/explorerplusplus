@@ -1464,6 +1464,7 @@
     <ClCompile Include="Ssh\RemoteFilePanel.cpp" />
     <ClCompile Include="Ssh\RemoteFilePanelView.cpp" />
     <ClCompile Include="Ssh\RemoteFileText.cpp" />
+    <ClCompile Include="Ssh\RemoteOperations.cpp" />
     <ClCompile Include="Ssh\ServerList.cpp" />
     <ClCompile Include="Ssh\HostKeyStore.cpp" />
     <ClCompile Include="Ssh\ConnectDialog.cpp" />
@@ -1928,6 +1929,7 @@
     <ClInclude Include="Ssh\RemoteFilePanel.h" />
     <ClInclude Include="Ssh\RemoteFilePanelView.h" />
     <ClInclude Include="Ssh\RemoteFileText.h" />
+    <ClInclude Include="Ssh\RemoteOperations.h" />
     <ClInclude Include="Ssh\ServerList.h" />
     <ClInclude Include="Ssh\HostKeyStore.h" />
     <ClInclude Include="Ssh\ConnectDialog.h" />

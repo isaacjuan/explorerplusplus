@@ -6,6 +6,8 @@
 #include "Ssh/SshConnection.h"
 #include "ScopedTestDir.h"
 #include <gtest/gtest.h>
+#include <fstream>
+#include "Ssh/RemoteOperations.h"
 #include <wil/resource.h>
 #include <cstdlib>
 #include <algorithm>
@@ -366,6 +368,83 @@ TEST_F(SshConnectionTest, Files)
 
 	// The connection has ended.
 	EXPECT_FALSE(run([](RemoteFiles &) {}));
+}
+
+// Needs the same server as above. It works in a folder "work", which mustn't exist yet.
+TEST_F(SshConnectionTest, FileOperations)
+{
+	size_t length = 0;
+	char port[16] = {};
+	char password[128] = {};
+
+	if (getenv_s(&length, port, "EXPLORERPP_TEST_SHELL_PORT") != 0 || length == 0
+		|| getenv_s(&length, password, "EXPLORERPP_TEST_SHELL_PASSWORD") != 0 || length == 0)
+	{
+		GTEST_SKIP() << "No test server.";
+	}
+
+	auto request = MakeRequest(static_cast<uint16_t>(std::atoi(port)));
+	request.user = "tester";
+	request.password = Secret(password);
+	auto failure = Fail(request);
+	ASSERT_TRUE(failure.serverKey.has_value());
+	ASSERT_TRUE(m_store.Add(request.host, request.port, failure.serverKey->key));
+	auto result = Connection::Open(request, m_store, {});
+	ASSERT_TRUE(std::holds_alternative<std::unique_ptr<Connection>>(result));
+	auto connection = std::move(std::get<std::unique_ptr<Connection>>(result));
+
+	ScopedTestDir directory;
+	auto source = directory.GetPath() / L"work";
+	auto target = directory.GetPath() / L"down";
+	std::filesystem::create_directories(source / L"inner it's \u00e9");
+	std::filesystem::create_directories(target);
+	const std::string large(3 * 1024 * 1024, 'q');
+	std::ofstream(source / L"inner it's \u00e9" / L"large", std::ios::binary) << large;
+	std::ofstream(source / L"empty", std::ios::binary);
+
+	ShellInput input;
+	ShellOutput output;
+	std::jthread shell(
+		[&] { connection->RunShell(input, [&](auto data) { output.Add(data); }); });
+	EXPECT_TRUE(output.WaitFor("ready$ "));
+
+	std::promise<void> done;
+	input.Post(
+		[&](RemoteFiles *files)
+		{
+			auto doneOnReturn = wil::scope_exit([&done] { done.set_value(); });
+			ASSERT_NE(files, nullptr);
+			EXPECT_FALSE(HasRemoteConflicts(*files, { source }, "/"));
+			auto upload = UploadItems(*files, { source }, "/", false, {});
+			EXPECT_EQ(upload.done, 2u);
+			EXPECT_EQ(upload.failed, 0u);
+			EXPECT_TRUE(HasRemoteConflicts(*files, { source }, "/"));
+			EXPECT_EQ(UploadItems(*files, { source }, "/", false, {}).skipped, 2u);
+			EXPECT_EQ(UploadItems(*files, { source }, "/", true, {}).done, 2u);
+
+			EXPECT_EQ(files->MakeFolder("/work/new"), std::nullopt);
+			EXPECT_TRUE(files->MakeFolder("/work/new").has_value());
+			EXPECT_EQ(files->Rename("/work/new", "/work/renamed"), std::nullopt);
+			EXPECT_EQ(files->Rename("/work/empty", "/work/renamed"), FileError::AlreadyExists);
+
+			auto info = files->GetInfo("/work");
+			ASSERT_TRUE(std::holds_alternative<RemoteFile>(info));
+			auto items = std::vector{ std::get<RemoteFile>(info) };
+			auto download = DownloadItems(*files, "/", items, target, false, {});
+			EXPECT_EQ(download.done, 2u);
+			EXPECT_EQ(download.failed, 0u);
+
+			auto deleted = DeleteItems(*files, "/", items, {});
+			EXPECT_EQ(deleted.done, 5u);
+			EXPECT_EQ(deleted.failed, 0u);
+			EXPECT_TRUE(std::holds_alternative<FileError>(files->GetInfo("/work")));
+		});
+	EXPECT_EQ(done.get_future().wait_for(60s), std::future_status::ready);
+
+	std::ifstream downloaded(target / L"work" / L"inner it's \u00e9" / L"large", std::ios::binary);
+	EXPECT_EQ(std::string(std::istreambuf_iterator<char>(downloaded), {}), large);
+
+	input.Stop();
 }
 
 // Uses a real SSH server, which has to be started separately and listen on 127.0.0.1. Nothing can be

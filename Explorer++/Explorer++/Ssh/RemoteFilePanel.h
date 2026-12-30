@@ -5,6 +5,7 @@
 #pragma once
 
 #include "RemoteFilePanelView.h"
+#include "RemoteOperations.h"
 #include <boost/core/noncopyable.hpp>
 #include <boost/signals2.hpp>
 #include <deque>
@@ -63,6 +64,22 @@ private:
 	void OnItemActivated(int index) override;
 	void OnColumnClicked(FileColumn column) override;
 	void OnResultsAvailable() override;
+	void OnDownloadClicked(const std::vector<int> &indices) override;
+	void OnUploadClicked(bool folders) override;
+	void OnNewFolderClicked() override;
+	void OnDeleteClicked(const std::vector<int> &indices) override;
+	void OnItemRenamed(int index, const std::wstring &name) override;
+	bool IsTransferring() const override;
+
+	using Operation =
+		std::function<OperationResult(RemoteFiles &files, const OperationControl &control)>;
+
+	// Runs an operation that changes or copies files. Only one runs at a time.
+	void StartOperation(const std::wstring &verb, Operation operation);
+	void OnOperationFinished(int operation, const std::wstring &verb, const std::string &folder,
+		std::optional<OperationResult> result);
+	void Upload(const std::vector<std::filesystem::path> &items, const std::string &folder);
+	std::vector<RemoteFile> GetItems(const std::vector<int> &indices) const;
 
 	void Hide();
 	void List(const std::string &path, bool openedByUser = true);
@@ -83,8 +100,15 @@ private:
 	FileColumn m_sortColumn = FileColumn::Name;
 	bool m_sortAscending = true;
 	int m_listRequest = 0;
-	bool m_downloading = false;
-	std::stop_source m_downloadStop;
+	bool m_transferring = false;
+	int m_transfer = 0;
+	std::stop_source m_transferStop;
+
+	// Shown instead of the number of items the next time the folder is listed.
+	std::wstring m_nextStatus;
+
+	// The folder that's renamed once it's listed.
+	std::string m_newFolder;
 	std::vector<std::filesystem::path> m_copies;
 	std::vector<boost::signals2::scoped_connection> m_connections;
 };

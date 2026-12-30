@@ -76,7 +76,7 @@ RemoteFilePanelView::RemoteFilePanelView(HWND parent, const Config *config,
 
 	// The items are requested when they're drawn, as there can be thousands of them.
 	m_list = create(WC_LISTVIEW, L"", LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS
-			| LVS_SHAREIMAGELISTS,
+			| LVS_SHAREIMAGELISTS | LVS_EDITLABELS,
 		LIST_ID);
 	ListView_SetExtendedListViewStyle(m_list,
 		LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
@@ -193,6 +193,142 @@ void RemoteFilePanelView::FocusList()
 	SetFocus(m_list);
 }
 
+void RemoteFilePanelView::StartRename(int index)
+{
+	SetFocus(m_list);
+	ListView_SetItemState(m_list, -1, 0, LVIS_SELECTED);
+	ListView_SetItemState(m_list, index, LVIS_SELECTED | LVIS_FOCUSED,
+		LVIS_SELECTED | LVIS_FOCUSED);
+	ListView_EnsureVisible(m_list, index, FALSE);
+	ListView_EditLabel(m_list, index);
+}
+
+std::vector<int> RemoteFilePanelView::GetSelectedItems() const
+{
+	std::vector<int> indices;
+
+	for (int index = ListView_GetNextItem(m_list, -1, LVNI_SELECTED); index != -1;
+		 index = ListView_GetNextItem(m_list, index, LVNI_SELECTED))
+	{
+		if (index < static_cast<int>(m_files.size()))
+		{
+			indices.push_back(index);
+		}
+	}
+
+	return indices;
+}
+
+void RemoteFilePanelView::OnContextMenu(POINT point)
+{
+	auto selected = GetSelectedItems();
+
+	// The menu was opened with the keyboard.
+	if (point.x == -1 && point.y == -1)
+	{
+		RECT bounds = {};
+
+		if (!selected.empty())
+		{
+			ListView_GetItemRect(m_list, selected[0], &bounds, LVIR_LABEL);
+		}
+
+		point = { bounds.left, bounds.bottom };
+		ClientToScreen(m_list, &point);
+	}
+
+	wil::unique_hmenu menu(CreatePopupMenu());
+	auto add = [&menu](WORD id, const wchar_t *text, bool enabled = true)
+	{ AppendMenu(menu.get(), MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED), id, text); };
+	auto addSeparator = [&menu] { AppendMenu(menu.get(), MF_SEPARATOR, 0, nullptr); };
+	bool transferring = m_delegate && m_delegate->IsTransferring();
+
+	if (!selected.empty())
+	{
+		add(OPEN_COMMAND_ID, L"&Open", selected.size() == 1);
+		add(DOWNLOAD_COMMAND_ID, L"&Download to\u2026", !transferring);
+		addSeparator();
+	}
+
+	add(UPLOAD_FILES_COMMAND_ID, L"&Upload files\u2026", !transferring);
+	add(UPLOAD_FOLDER_COMMAND_ID, L"Upload &folder\u2026", !transferring);
+	add(NEW_FOLDER_COMMAND_ID, L"&New folder", !transferring);
+
+	if (!selected.empty())
+	{
+		addSeparator();
+		add(RENAME_COMMAND_ID, L"Rena&me\tF2", selected.size() == 1 && !transferring);
+		add(DELETE_COMMAND_ID, L"De&lete\tDel", !transferring);
+	}
+
+	addSeparator();
+
+	if (transferring)
+	{
+		add(CANCEL_COMMAND_ID, L"&Cancel transfer\tEsc");
+	}
+
+	add(REFRESH_BUTTON_ID, L"&Refresh\tF5");
+
+	// The choice arrives as a WM_COMMAND message.
+	TrackPopupMenu(menu.get(), TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, 0, GetHWND(),
+		nullptr);
+}
+
+bool RemoteFilePanelView::OnMenuCommand(WORD id)
+{
+	if (!m_delegate)
+	{
+		return false;
+	}
+
+	auto selected = GetSelectedItems();
+
+	switch (id)
+	{
+	case OPEN_COMMAND_ID:
+		if (selected.size() == 1)
+		{
+			m_delegate->OnItemActivated(selected[0]);
+		}
+		return true;
+
+	case DOWNLOAD_COMMAND_ID:
+		m_delegate->OnDownloadClicked(selected);
+		return true;
+
+	case UPLOAD_FILES_COMMAND_ID:
+	case UPLOAD_FOLDER_COMMAND_ID:
+		m_delegate->OnUploadClicked(id == UPLOAD_FOLDER_COMMAND_ID);
+		return true;
+
+	case NEW_FOLDER_COMMAND_ID:
+		m_delegate->OnNewFolderClicked();
+		return true;
+
+	case RENAME_COMMAND_ID:
+		if (selected.size() == 1)
+		{
+			StartRename(selected[0]);
+		}
+		return true;
+
+	case DELETE_COMMAND_ID:
+		m_delegate->OnDeleteClicked(selected);
+		return true;
+
+	case CANCEL_COMMAND_ID:
+		m_delegate->OnCancelRequested();
+		return true;
+
+	case REFRESH_BUTTON_ID:
+		m_delegate->OnRefreshClicked();
+		return true;
+	}
+
+	return false;
+}
+
 void RemoteFilePanelView::NotifyResultsAvailable(HWND panel)
 {
 	PostMessage(panel, WM_APP_RESULTS_AVAILABLE, 0, 0);
@@ -220,7 +356,20 @@ LRESULT RemoteFilePanelView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
 		}
 		return 0;
 
+	case WM_CONTEXTMENU:
+		if (reinterpret_cast<HWND>(wParam) == m_list)
+		{
+			OnContextMenu({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+			return 0;
+		}
+		break;
+
 	case WM_COMMAND:
+		if (lParam == 0 && OnMenuCommand(LOWORD(wParam)))
+		{
+			return 0;
+		}
+
 		if (lParam != 0 && HIWORD(wParam) == BN_CLICKED && m_delegate)
 		{
 			switch (LOWORD(wParam))
@@ -310,6 +459,23 @@ std::optional<LRESULT> RemoteFilePanelView::OnListNotification(NMHDR *header)
 		}
 		return 0;
 
+	case LVN_BEGINLABELEDIT:
+		// Returning TRUE prevents the edit.
+		return m_delegate && !m_delegate->IsTransferring() ? FALSE : TRUE;
+
+	case LVN_ENDLABELEDIT:
+	{
+		const auto &item = reinterpret_cast<NMLVDISPINFO *>(header)->item;
+
+		if (m_delegate && item.pszText && isValid(item.iItem))
+		{
+			m_delegate->OnItemRenamed(item.iItem, item.pszText);
+		}
+
+		// The name is shown once the server has changed it.
+		return FALSE;
+	}
+
 	case LVN_COLUMNCLICK:
 		if (m_delegate)
 		{
@@ -325,6 +491,14 @@ std::optional<LRESULT> RemoteFilePanelView::OnListNotification(NMHDR *header)
 			{
 			case VK_BACK:
 				m_delegate->OnUpClicked();
+				break;
+
+			case VK_F2:
+				OnMenuCommand(RENAME_COMMAND_ID);
+				break;
+
+			case VK_DELETE:
+				OnMenuCommand(DELETE_COMMAND_ID);
 				break;
 
 			case VK_F5:

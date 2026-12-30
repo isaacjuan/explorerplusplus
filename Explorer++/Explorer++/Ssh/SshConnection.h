@@ -125,7 +125,8 @@ enum class FileError
 	NotFound,
 	AccessDenied,
 	Failed,
-	Cancelled
+	Cancelled,
+	AlreadyExists
 };
 
 // The files of a server. This can only be used by the thread of the connection.
@@ -142,6 +143,26 @@ public:
 
 	virtual std::optional<FileError> Download(const std::string &path,
 		const DataCallback &onData) = 0;
+
+	// Returns the number of bytes put in the buffer, 0 at the end, or nothing to end the upload.
+	using ReadCallback = std::function<std::optional<size_t>(char *buffer, size_t size)>;
+
+	// Unless replace is set, a file that exists is left alone.
+	virtual std::optional<FileError> Upload(const std::string &path, const ReadCallback &read,
+		bool replace) = 0;
+
+	// Describes the item itself, so a link isn't followed.
+	virtual std::variant<RemoteFile, FileError> GetInfo(const std::string &path) = 0;
+
+	virtual std::optional<FileError> MakeFolder(const std::string &path) = 0;
+
+	// For anything but a folder. A link is removed, not what it points to.
+	virtual std::optional<FileError> DeleteSingleFile(const std::string &path) = 0;
+
+	virtual std::optional<FileError> DeleteEmptyFolder(const std::string &path) = 0;
+
+	// Fails if there's already something with the new name.
+	virtual std::optional<FileError> Rename(const std::string &from, const std::string &to) = 0;
 };
 
 // Something to do with the files of a server. It's called with null if the connection is closed.

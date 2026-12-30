@@ -32,6 +32,12 @@ public:
 	virtual void OnCancelRequested() = 0;
 	virtual void OnItemActivated(int index) = 0;
 	virtual void OnColumnClicked(FileColumn column) = 0;
+	virtual void OnDownloadClicked(const std::vector<int> &indices) = 0;
+	virtual void OnUploadClicked(bool folders) = 0;
+	virtual void OnNewFolderClicked() = 0;
+	virtual void OnDeleteClicked(const std::vector<int> &indices) = 0;
+	virtual void OnItemRenamed(int index, const std::wstring &name) = 0;
+	virtual bool IsTransferring() const = 0;
 	virtual void OnResultsAvailable() = 0;
 };
 
@@ -54,6 +60,9 @@ public:
 	void SetStatus(const std::wstring &status);
 	void FocusList();
 
+	// Lets the user type a new name for an item.
+	void StartRename(int index);
+
 	// Results in a call to OnResultsAvailable. This can be called from any thread.
 	static void NotifyResultsAvailable(HWND panel);
 
@@ -66,11 +75,24 @@ private:
 	static constexpr WORD PATH_ID = 4;
 	static constexpr WORD LIST_ID = 5;
 
+	// The commands of the context menu.
+	static constexpr WORD OPEN_COMMAND_ID = 100;
+	static constexpr WORD DOWNLOAD_COMMAND_ID = 101;
+	static constexpr WORD UPLOAD_FILES_COMMAND_ID = 102;
+	static constexpr WORD UPLOAD_FOLDER_COMMAND_ID = 103;
+	static constexpr WORD NEW_FOLDER_COMMAND_ID = 104;
+	static constexpr WORD RENAME_COMMAND_ID = 105;
+	static constexpr WORD DELETE_COMMAND_ID = 106;
+	static constexpr WORD CANCEL_COMMAND_ID = 107;
+
 	static HWND CreatePanel(HWND parent);
 
 	LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 	LRESULT PathProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 	std::optional<LRESULT> OnListNotification(NMHDR *header);
+	void OnContextMenu(POINT point);
+	bool OnMenuCommand(WORD id);
+	std::vector<int> GetSelectedItems() const;
 	void OnPaint();
 	std::wstring GetText(const RemoteFile &file, FileColumn column) const;
 	int GetIconIndex(const RemoteFile &file) const;

@@ -24,22 +24,6 @@ namespace
 // Larger files have to wait until files can be downloaded to a chosen folder.
 constexpr uint64_t MAX_OPEN_SIZE = 200 * 1024 * 1024;
 
-// Marks the file as coming from the internet, so that Windows and programs treat it with care.
-void MarkAsDownloaded(const std::filesystem::path &file)
-{
-	auto stream = file.wstring() + L":Zone.Identifier";
-	wil::unique_hfile handle(CreateFileW(stream.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-		FILE_ATTRIBUTE_NORMAL, nullptr));
-
-	if (handle)
-	{
-		constexpr std::string_view content = "[ZoneTransfer]\r\nZoneId=3\r\n";
-		DWORD written;
-		WriteFile(handle.get(), content.data(), static_cast<DWORD>(content.size()), &written,
-			nullptr);
-	}
-}
-
 std::wstring GetErrorText(FileError error)
 {
 	switch (error)
@@ -53,10 +37,78 @@ std::wstring GetErrorText(FileError error)
 	case FileError::Cancelled:
 		return L"Cancelled.";
 
+	case FileError::AlreadyExists:
+		return L"There's already something with that name.";
+
 	case FileError::Failed:
 	default:
 		return L"The server couldn't complete the request.";
 	}
+}
+
+// Lets the user choose files or a folder of this computer. Returns nothing if that was cancelled.
+std::vector<std::filesystem::path> ChooseLocalItems(HWND parent, bool folders, bool several,
+	const wchar_t *title)
+{
+	auto dialog = wil::CoCreateInstanceNoThrow<IFileOpenDialog>(CLSID_FileOpenDialog);
+	FILEOPENDIALOGOPTIONS options = 0;
+
+	if (!dialog || FAILED(dialog->GetOptions(&options)))
+	{
+		return {};
+	}
+
+	options |= FOS_FORCEFILESYSTEM | (folders ? FOS_PICKFOLDERS : 0)
+		| (several ? FOS_ALLOWMULTISELECT : 0);
+	dialog->SetOptions(options);
+	dialog->SetTitle(title);
+	wil::com_ptr_nothrow<IShellItemArray> results;
+	DWORD count = 0;
+
+	if (FAILED(dialog->Show(parent)) || FAILED(dialog->GetResults(&results))
+		|| FAILED(results->GetCount(&count)))
+	{
+		return {};
+	}
+
+	std::vector<std::filesystem::path> paths;
+
+	for (DWORD i = 0; i < count; i++)
+	{
+		wil::com_ptr_nothrow<IShellItem> item;
+		wil::unique_cotaskmem_string path;
+
+		if (SUCCEEDED(results->GetItemAt(i, &item))
+			&& SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+		{
+			paths.emplace_back(path.get());
+		}
+	}
+
+	return paths;
+}
+
+// Returns whether existing items are replaced, or nothing if the user cancels.
+std::optional<bool> AskAboutConflicts(HWND parent, const wchar_t *place)
+{
+	auto message = std::format(
+		L"Some of these items already exist {}.\n\nReplace the files that exist?\n\nYes replaces "
+		L"them, No keeps them and copies the rest.",
+		place);
+	int choice = MessageBox(parent, message.c_str(), L"Replace files",
+		MB_ICONWARNING | MB_YESNOCANCEL | MB_DEFBUTTON2);
+
+	if (choice == IDYES)
+	{
+		return true;
+	}
+
+	if (choice == IDNO)
+	{
+		return false;
+	}
+
+	return std::nullopt;
 }
 
 }
@@ -93,7 +145,7 @@ RemoteFilePanel::RemoteFilePanel(RemoteFilePanelView *view, Browser *browser,
 RemoteFilePanel::~RemoteFilePanel()
 {
 	m_view->SetDelegate(nullptr);
-	m_downloadStop.request_stop();
+	m_transferStop.request_stop();
 
 	{
 		std::scoped_lock lock(m_results->mutex);
@@ -107,8 +159,10 @@ RemoteFilePanel::~RemoteFilePanel()
 void RemoteFilePanel::SetConnection(std::shared_ptr<ShellInput> connection,
 	const std::wstring &name)
 {
-	m_downloadStop.request_stop();
-	m_downloading = false;
+	m_transferStop.request_stop();
+	m_transferring = false;
+	m_nextStatus.clear();
+	m_newFolder.clear();
 	m_connection = std::move(connection);
 	m_name = name;
 	m_path.clear();
@@ -154,7 +208,7 @@ void RemoteFilePanel::Hide()
 void RemoteFilePanel::OnConnectionClosed()
 {
 	m_connection.reset();
-	m_downloading = false;
+	m_transferring = false;
 	m_files.clear();
 	ShowFiles();
 	m_view->SetStatus(L"The connection is closed. Connect again from the Tools menu.");
@@ -187,9 +241,9 @@ void RemoteFilePanel::OnCloseClicked()
 
 void RemoteFilePanel::OnCancelRequested()
 {
-	if (m_downloading)
+	if (m_transferring)
 	{
-		m_downloadStop.request_stop();
+		m_transferStop.request_stop();
 	}
 }
 
@@ -249,7 +303,7 @@ void RemoteFilePanel::List(const std::string &path, bool openedByUser)
 	}
 
 	int request = ++m_listRequest;
-	m_view->SetStatus(m_downloading ? L"The folder is opened after the download." : L"Loading\u2026");
+	m_view->SetStatus(m_transferring ? L"The folder is opened after the download." : L"Loading\u2026");
 	m_connection->Post(
 		[this, results = m_results, path, request, openedByUser](RemoteFiles *files)
 		{
@@ -293,9 +347,20 @@ void RemoteFilePanel::OnListed(int request, bool openedByUser,
 	m_files = std::move(listing.files);
 	m_view->SetPath(Utf8ToWide(m_path));
 	ShowFiles();
-	m_view->SetStatus(std::format(L"{}  \u2014  {} item{}{}", m_name, m_files.size(),
+	auto status = std::format(L"{}  \u2014  {} item{}{}", m_name, m_files.size(),
 		m_files.size() == 1 ? L"" : L"s",
-		listing.truncated ? L" (the folder has more, which aren't shown)" : L""));
+		listing.truncated ? L" (the folder has more, which aren't shown)" : L"");
+	m_view->SetStatus(m_nextStatus.empty() ? status : std::exchange(m_nextStatus, {}));
+
+	if (auto newFolder = std::exchange(m_newFolder, {}); !newFolder.empty())
+	{
+		auto itr = std::ranges::find(m_files, newFolder, &RemoteFile::name);
+
+		if (itr != m_files.end())
+		{
+			m_view->StartRename(static_cast<int>(itr - m_files.begin()));
+		}
+	}
 
 	if (openedByUser && changed && m_folderObserver)
 	{
@@ -313,7 +378,7 @@ void RemoteFilePanel::ShowFiles()
 // reach the server.
 void RemoteFilePanel::Download(const RemoteFile &file)
 {
-	if (!m_connection || m_downloading)
+	if (!m_connection || m_transferring)
 	{
 		return;
 	}
@@ -348,14 +413,14 @@ void RemoteFilePanel::Download(const RemoteFile &file)
 
 	auto localFile = folder / MakeSafeLocalName(Utf8ToWide(file.name));
 	auto remotePath = WideToUtf8(JoinRemotePath(Utf8ToWide(m_path), Utf8ToWide(file.name)));
-	m_downloading = true;
-	m_downloadStop = {};
+	m_transferring = true;
+	m_transferStop = {};
 	m_view->SetStatus(
 		std::format(L"Downloading {}\u2026  (Esc cancels)", Utf8ToWide(file.name)));
 
 	m_connection->Post(
 		[this, results = m_results, remotePath, localFile,
-			stopToken = m_downloadStop.get_token()](RemoteFiles *files)
+			stopToken = m_transferStop.get_token()](RemoteFiles *files)
 		{
 			std::optional<std::wstring> message;
 
@@ -409,7 +474,7 @@ void RemoteFilePanel::Download(const RemoteFile &file)
 void RemoteFilePanel::OnDownloaded(const std::filesystem::path &localFile,
 	std::optional<std::wstring> error)
 {
-	m_downloading = false;
+	m_transferring = false;
 
 	if (error)
 	{
@@ -443,6 +508,333 @@ void RemoteFilePanel::OnDownloaded(const std::filesystem::path &localFile,
 	info.lpFile = localFile.c_str();
 	info.nShow = SW_SHOWNORMAL;
 	ShellExecuteEx(&info);
+}
+
+bool RemoteFilePanel::IsTransferring() const
+{
+	return m_transferring;
+}
+
+std::vector<RemoteFile> RemoteFilePanel::GetItems(const std::vector<int> &indices) const
+{
+	std::vector<RemoteFile> items;
+
+	for (int index : indices)
+	{
+		if (index >= 0 && index < static_cast<int>(m_files.size()))
+		{
+			items.push_back(m_files[index]);
+		}
+	}
+
+	return items;
+}
+
+void RemoteFilePanel::StartOperation(const std::wstring &verb, Operation operation)
+{
+	if (!m_connection || m_transferring)
+	{
+		return;
+	}
+
+	m_transferring = true;
+	m_transferStop = {};
+	int id = ++m_transfer;
+	m_view->SetStatus(std::format(L"{}\u2026  (Esc cancels)", verb));
+
+	m_connection->Post(
+		[this, results = m_results, id, verb, folder = m_path, operation = std::move(operation),
+			stopToken = m_transferStop.get_token()](RemoteFiles *files)
+		{
+			std::optional<OperationResult> result;
+
+			if (files)
+			{
+				std::chrono::steady_clock::time_point lastUpdate;
+				OperationControl control = { stopToken,
+					[&](const std::string &name)
+					{
+						// Updating for each of many small files would keep the window busy.
+						auto now = std::chrono::steady_clock::now();
+
+						if (now - lastUpdate < std::chrono::milliseconds(200))
+						{
+							return;
+						}
+
+						lastUpdate = now;
+						results->Add(
+							[this, id, verb, name]
+							{
+								if (id == m_transfer && m_transferring)
+								{
+									m_view->SetStatus(std::format(L"{} {}\u2026  (Esc cancels)", verb,
+										Utf8ToWide(name)));
+								}
+							});
+					} };
+				result = operation(*files, control);
+			}
+
+			results->Add([this, id, verb, folder, result]
+				{ OnOperationFinished(id, verb, folder, result); });
+		});
+}
+
+void RemoteFilePanel::OnOperationFinished(int operation, const std::wstring &verb,
+	const std::string &folder, std::optional<OperationResult> result)
+{
+	if (operation != m_transfer || !m_transferring)
+	{
+		return;
+	}
+
+	m_transferring = false;
+
+	if (!result)
+	{
+		OnConnectionClosed();
+		return;
+	}
+
+	auto status = std::format(L"{}{}: {} done", verb, result->cancelled ? L" cancelled" : L"",
+		result->done);
+
+	if (result->skipped)
+	{
+		status += std::format(L", {} skipped", result->skipped);
+	}
+
+	if (result->failed)
+	{
+		status += std::format(L", {} failed. {}", result->failed,
+			GetErrorText(result->firstError.value_or(FileError::Failed)));
+	}
+
+	m_view->SetStatus(status);
+
+	if (folder == m_path)
+	{
+		m_nextStatus = status;
+		List(m_path, false);
+	}
+}
+
+void RemoteFilePanel::OnDownloadClicked(const std::vector<int> &indices)
+{
+	auto items = GetItems(indices);
+	auto connection = m_connection;
+	auto folder = m_path;
+
+	if (items.empty() || !connection || m_transferring)
+	{
+		return;
+	}
+
+	// A dialog handles messages, so the window may be closed while it's shown.
+	auto results = m_results;
+	auto chosen = ChooseLocalItems(m_view->GetHWND(), true, false, L"Download to");
+
+	if (!results->panel || chosen.empty() || connection != m_connection)
+	{
+		return;
+	}
+
+	bool replace = false;
+
+	if (HasLocalConflicts(items, chosen[0]))
+	{
+		auto choice = AskAboutConflicts(m_view->GetHWND(), L"in that folder");
+
+		if (!results->panel || !choice || connection != m_connection)
+		{
+			return;
+		}
+
+		replace = *choice;
+	}
+
+	StartOperation(L"Download",
+		[items, folder, localFolder = chosen[0], replace](RemoteFiles &files,
+			const OperationControl &control)
+		{ return DownloadItems(files, folder, items, localFolder, replace, control); });
+}
+
+void RemoteFilePanel::OnUploadClicked(bool folders)
+{
+	auto connection = m_connection;
+	auto folder = m_path;
+
+	if (!connection || folder.empty() || m_transferring)
+	{
+		return;
+	}
+
+	auto results = m_results;
+	auto items = ChooseLocalItems(m_view->GetHWND(), folders, true,
+		folders ? L"Upload folders" : L"Upload files");
+
+	if (!results->panel || items.empty() || connection != m_connection)
+	{
+		return;
+	}
+
+	Upload(items, folder);
+}
+
+// Asks the server first whether anything would be replaced.
+void RemoteFilePanel::Upload(const std::vector<std::filesystem::path> &items,
+	const std::string &folder)
+{
+	auto connection = m_connection;
+	m_view->SetStatus(L"Checking the server\u2026");
+
+	connection->Post(
+		[this, results = m_results, connection = std::weak_ptr(connection), items,
+			folder](RemoteFiles *files)
+		{
+			if (!files)
+			{
+				return;
+			}
+
+			bool conflicts = HasRemoteConflicts(*files, items, folder);
+			results->Add(
+				[this, results, connection, items, folder, conflicts]
+				{
+					auto current = connection.lock();
+
+					if (!current || current != m_connection || m_transferring)
+					{
+						return;
+					}
+
+					bool replace = false;
+
+					if (conflicts)
+					{
+						auto choice = AskAboutConflicts(m_view->GetHWND(), L"on the server");
+
+						if (!results->panel || current != m_connection)
+						{
+							return;
+						}
+
+						if (!choice)
+						{
+							m_view->SetStatus(L"Upload cancelled.");
+							return;
+						}
+
+						replace = *choice;
+					}
+
+					StartOperation(L"Upload",
+						[items, folder, replace](RemoteFiles &files,
+							const OperationControl &control)
+						{ return UploadItems(files, items, folder, replace, control); });
+				});
+		});
+}
+
+void RemoteFilePanel::OnNewFolderClicked()
+{
+	if (!m_connection || m_path.empty() || m_transferring)
+	{
+		return;
+	}
+
+	auto name = GetNewFolderName(m_files);
+	auto path = AppendRemoteName(m_path, name);
+	m_newFolder = name;
+
+	StartOperation(L"New folder",
+		[path](RemoteFiles &files, const OperationControl &)
+		{
+			OperationResult result;
+
+			if (auto error = files.MakeFolder(path))
+			{
+				result.failed = 1;
+				result.firstError = error;
+			}
+			else
+			{
+				result.done = 1;
+			}
+
+			return result;
+		});
+}
+
+void RemoteFilePanel::OnDeleteClicked(const std::vector<int> &indices)
+{
+	auto items = GetItems(indices);
+	auto connection = m_connection;
+	auto folder = m_path;
+
+	if (items.empty() || !connection || m_transferring)
+	{
+		return;
+	}
+
+	bool hasFolder = std::ranges::any_of(items,
+		[](const RemoteFile &item) { return item.isDirectory && !item.isLink; });
+	auto what = items.size() == 1 ? std::format(L"\"{}\"", Utf8ToWide(items[0].name))
+								  : std::format(L"these {} items", items.size());
+	auto message = std::format(L"Permanently delete {} from {}?{}\n\nThere's no recycle bin on the "
+							   L"server, so this can't be undone.",
+		what, m_name, hasFolder ? L"\n\nFolders are deleted with everything in them." : L"");
+	auto results = m_results;
+
+	if (MessageBox(m_view->GetHWND(), message.c_str(), L"Delete from server",
+			MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2)
+			!= IDYES
+		|| !results->panel || connection != m_connection)
+	{
+		return;
+	}
+
+	StartOperation(L"Delete",
+		[items, folder](RemoteFiles &files, const OperationControl &control)
+		{ return DeleteItems(files, folder, items, control); });
+}
+
+void RemoteFilePanel::OnItemRenamed(int index, const std::wstring &name)
+{
+	auto items = GetItems({ index });
+
+	if (items.empty() || name == Utf8ToWide(items[0].name))
+	{
+		return;
+	}
+
+	if (!IsValidRemoteName(name))
+	{
+		m_view->SetStatus(L"That name can't be used.");
+		return;
+	}
+
+	auto from = AppendRemoteName(m_path, items[0].name);
+	auto to = AppendRemoteName(m_path, WideToUtf8(name));
+
+	StartOperation(L"Rename",
+		[from, to](RemoteFiles &files, const OperationControl &)
+		{
+			OperationResult result;
+
+			if (auto error = files.Rename(from, to))
+			{
+				result.failed = 1;
+				result.firstError = error;
+			}
+			else
+			{
+				result.done = 1;
+			}
+
+			return result;
+		});
 }
 
 void RemoteFilePanel::DeleteCopies()

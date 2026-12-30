@@ -364,7 +364,8 @@ public:
 
 			std::string name(buffer.data(), nameLength);
 
-			if (name == "." || name == "..")
+			// A name with a slash would lead outside of the folder, e.g. when it's deleted.
+			if (name == "." || name == ".." || name.find('/') != std::string::npos)
 			{
 				continue;
 			}
@@ -423,6 +424,162 @@ public:
 				return FileError::Failed;
 			}
 		}
+	}
+
+	std::optional<FileError> Upload(const std::string &path, const ReadCallback &read,
+		bool replace) override
+	{
+		if (!StartSftp())
+		{
+			return FileError::Failed;
+		}
+
+		if (!replace && std::holds_alternative<RemoteFile>(GetInfo(path)))
+		{
+			return FileError::AlreadyExists;
+		}
+
+		auto *file = OpenHandle(path, LIBSSH2_SFTP_OPENFILE,
+			LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT
+				| (replace ? LIBSSH2_FXF_TRUNC : LIBSSH2_FXF_EXCL),
+			LIBSSH2_SFTP_S_IRUSR | LIBSSH2_SFTP_S_IWUSR | LIBSSH2_SFTP_S_IRGRP
+				| LIBSSH2_SFTP_S_IROTH);
+
+		if (!file)
+		{
+			return GetFileError();
+		}
+
+		std::optional<FileError> error;
+		std::vector<char> buffer(128 * 1024);
+
+		while (!error)
+		{
+			auto size = read(buffer.data(), buffer.size());
+
+			if (!size)
+			{
+				error = FileError::Cancelled;
+				break;
+			}
+
+			if (*size == 0)
+			{
+				break;
+			}
+
+			for (size_t offset = 0; offset < *size;)
+			{
+				ssize_t written = RunFiles(
+					[&]
+					{
+						return libssh2_sftp_write(file, buffer.data() + offset, *size - offset);
+					});
+
+				if (written < 0)
+				{
+					error = GetFileError();
+					break;
+				}
+
+				offset += written;
+
+				// The shell stays usable during a long upload.
+				if (m_stopToken.stop_requested() || !ServiceShell())
+				{
+					error = FileError::Failed;
+					break;
+				}
+			}
+		}
+
+		// Data that couldn't be stored may only be reported when the file is closed.
+		if (RunFiles([file] { return libssh2_sftp_close(file); }) != 0 && !error)
+		{
+			error = FileError::Failed;
+		}
+
+		return error;
+	}
+
+	std::variant<RemoteFile, FileError> GetInfo(const std::string &path) override
+	{
+		if (!StartSftp())
+		{
+			return FileError::Failed;
+		}
+
+		LIBSSH2_SFTP_ATTRIBUTES attributes = {};
+
+		if (RunFiles(
+				[&]
+				{
+					return libssh2_sftp_stat_ex(m_sftp, path.c_str(),
+						static_cast<unsigned int>(path.size()), LIBSSH2_SFTP_LSTAT, &attributes);
+				})
+			!= 0)
+		{
+			return GetFileError();
+		}
+
+		RemoteFile file;
+		file.name = path.substr(path.find_last_of('/') + 1);
+		ApplyAttributes(file, attributes);
+		file.isLink = LIBSSH2_SFTP_S_ISLNK(file.permissions);
+		return file;
+	}
+
+	std::optional<FileError> MakeFolder(const std::string &path) override
+	{
+		return RunOperation(
+			[&]
+			{
+				return libssh2_sftp_mkdir_ex(m_sftp, path.c_str(),
+					static_cast<unsigned int>(path.size()),
+					LIBSSH2_SFTP_S_IRWXU | LIBSSH2_SFTP_S_IRGRP | LIBSSH2_SFTP_S_IXGRP
+						| LIBSSH2_SFTP_S_IROTH | LIBSSH2_SFTP_S_IXOTH);
+			});
+	}
+
+	std::optional<FileError> DeleteSingleFile(const std::string &path) override
+	{
+		return RunOperation(
+			[&]
+			{
+				return libssh2_sftp_unlink_ex(m_sftp, path.c_str(),
+					static_cast<unsigned int>(path.size()));
+			});
+	}
+
+	std::optional<FileError> DeleteEmptyFolder(const std::string &path) override
+	{
+		return RunOperation(
+			[&]
+			{
+				return libssh2_sftp_rmdir_ex(m_sftp, path.c_str(),
+					static_cast<unsigned int>(path.size()));
+			});
+	}
+
+	std::optional<FileError> Rename(const std::string &from, const std::string &to) override
+	{
+		if (!StartSftp())
+		{
+			return FileError::Failed;
+		}
+
+		if (std::holds_alternative<RemoteFile>(GetInfo(to)))
+		{
+			return FileError::AlreadyExists;
+		}
+
+		return RunOperation(
+			[&]
+			{
+				return libssh2_sftp_rename_ex(m_sftp, from.c_str(),
+					static_cast<unsigned int>(from.size()), to.c_str(),
+					static_cast<unsigned int>(to.size()), LIBSSH2_SFTP_RENAME_NATIVE);
+			});
 	}
 
 	std::optional<ConnectFailure> Open(const ConnectRequest &request,
@@ -855,12 +1012,29 @@ private:
 		return m_sftp != nullptr;
 	}
 
-	LIBSSH2_SFTP_HANDLE *OpenHandle(const std::string &path, int type, unsigned long flags)
+	template <class Function>
+	std::optional<FileError> RunOperation(Function function)
+	{
+		if (!StartSftp())
+		{
+			return FileError::Failed;
+		}
+
+		if (RunFiles(function) != 0)
+		{
+			return GetFileError();
+		}
+
+		return std::nullopt;
+	}
+
+	LIBSSH2_SFTP_HANDLE *OpenHandle(const std::string &path, int type, unsigned long flags,
+		long mode = 0)
 	{
 		while (true)
 		{
 			auto *handle = libssh2_sftp_open_ex(m_sftp, path.c_str(),
-				static_cast<unsigned int>(path.size()), flags, 0, type);
+				static_cast<unsigned int>(path.size()), flags, mode, type);
 
 			if (handle || libssh2_session_last_errno(m_session) != LIBSSH2_ERROR_EAGAIN
 				|| m_stopToken.stop_requested() || !ServiceShell())
@@ -878,25 +1052,7 @@ private:
 		RemoteFile file;
 		file.name = std::move(name);
 
-		auto apply = [&file](const LIBSSH2_SFTP_ATTRIBUTES &source)
-		{
-			if (source.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS)
-			{
-				file.permissions = source.permissions;
-				file.isDirectory = LIBSSH2_SFTP_S_ISDIR(source.permissions);
-			}
-
-			if (source.flags & LIBSSH2_SFTP_ATTR_SIZE)
-			{
-				file.size = source.filesize;
-			}
-
-			if (source.flags & LIBSSH2_SFTP_ATTR_ACMODTIME)
-			{
-				file.modified = source.mtime;
-			}
-		};
-		apply(attributes);
+		ApplyAttributes(file, attributes);
 
 		if (LIBSSH2_SFTP_S_ISLNK(file.permissions))
 		{
@@ -914,11 +1070,30 @@ private:
 					})
 				== 0)
 			{
-				apply(target);
+				ApplyAttributes(file, target);
 			}
 		}
 
 		return file;
+	}
+
+	static void ApplyAttributes(RemoteFile &file, const LIBSSH2_SFTP_ATTRIBUTES &attributes)
+	{
+		if (attributes.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS)
+		{
+			file.permissions = attributes.permissions;
+			file.isDirectory = LIBSSH2_SFTP_S_ISDIR(attributes.permissions);
+		}
+
+		if (attributes.flags & LIBSSH2_SFTP_ATTR_SIZE)
+		{
+			file.size = attributes.filesize;
+		}
+
+		if (attributes.flags & LIBSSH2_SFTP_ATTR_ACMODTIME)
+		{
+			file.modified = attributes.mtime;
+		}
 	}
 
 	FileError GetFileError() const
@@ -936,6 +1111,9 @@ private:
 
 		case LIBSSH2_FX_PERMISSION_DENIED:
 			return FileError::AccessDenied;
+
+		case LIBSSH2_FX_FILE_ALREADY_EXISTS:
+			return FileError::AlreadyExists;
 
 		default:
 			return FileError::Failed;
