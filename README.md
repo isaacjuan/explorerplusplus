@@ -4,12 +4,30 @@ This is an independent, modified version of [Explorer++](https://github.com/derc
 
 ## What's different
 
-* __Details panel__ on the right, with file previews, formatted Markdown and the answers of plugins
+* __Details panel__ on the right, with file previews (including a hex view of binary files and the contents of zip archives), formatted Markdown and the answers of plugins
+* __SSH__ terminal and server files, see [below](#ssh)
 * __Terminal__ below the file list (PowerShell, PowerShell as administrator or Command Prompt) that follows the current folder
 * __Git__ panel, a Git column in the file list, and changes shown with line numbers and colors. Repositories are only read, never changed
 * __AI plugins__ for explaining, organizing, renaming, tagging and semantically searching files, using a local or remote AI. Nothing is sent to a remote AI without asking first. See [Plugins/Readme.txt](Plugins/Readme.txt)
 * A plugin for finding duplicates and cleaning up files, and more functions for plugins
 * Subtle gridlines and a new icon
+
+## SSH
+
+__Tools > Connect to SSH Server__ asks for an address, user name and password, and then shows:
+
+* a terminal on the server
+* the server's files in place of the local file list, with upload, download, rename, delete and new folder. The folder stays in step with the terminal
+* previews of server files in the details panel
+
+The key of a server is shown the first time and has to be confirmed. A changed key is refused. Addresses and user names are remembered; passwords aren't stored. A file that's replaced by an upload keeps its old content until the new one has fully arrived.
+
+Current limits:
+
+* Sign-in is by password (including keyboard-interactive) only. SSH keys aren't supported yet
+* One server at a time
+* No drag and drop of server files, and no editing of a file directly on the server
+* This is new and has had little use against real servers
 
 The changes were made in December 2026 and are listed in the [commit history](https://github.com/isaacjuan/explorerplusplus/commits/feature/git-pane).
 
