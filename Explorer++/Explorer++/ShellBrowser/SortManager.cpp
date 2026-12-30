@@ -16,8 +16,7 @@
 
 void ShellBrowserImpl::SortFolder()
 {
-	SendMessage(m_listView, LVM_SORTITEMS, reinterpret_cast<WPARAM>(this),
-		reinterpret_cast<LPARAM>(SortStub));
+	SortListView();
 
 	if (m_folderSettings.viewMode == ViewMode::Details)
 	{
@@ -25,19 +24,48 @@ void ShellBrowserImpl::SortFolder()
 	}
 }
 
+const BasicItemInfo_t &ShellBrowserImpl::SortContext::GetItem(int internalIndex)
+{
+	auto itr = m_items.find(internalIndex);
+
+	if (itr == m_items.end())
+	{
+		itr = m_items.emplace(internalIndex, m_shellBrowser->getBasicItemInfo(internalIndex)).first;
+	}
+
+	return itr->second;
+}
+
+bool ShellBrowserImpl::SortContext::IsRecycleBin()
+{
+	if (!m_isRecycleBin)
+	{
+		m_isRecycleBin = m_shellBrowser->CompareVirtualFolders(CSIDL_BITBUCKET);
+	}
+
+	return *m_isRecycleBin;
+}
+
+void ShellBrowserImpl::SortListView()
+{
+	SortContext context(this);
+	ListView_SortItems(m_listView, SortStub, &context);
+}
+
 int CALLBACK ShellBrowserImpl::SortStub(LPARAM lParam1, LPARAM lParam2, LPARAM lParamSort)
 {
-	auto *pShellBrowser = reinterpret_cast<ShellBrowserImpl *>(lParamSort);
-	return pShellBrowser->Sort(static_cast<int>(lParam1), static_cast<int>(lParam2));
+	auto *context = reinterpret_cast<SortContext *>(lParamSort);
+	return context->GetShellBrowser()->Sort(*context, static_cast<int>(lParam1),
+		static_cast<int>(lParam2));
 }
 
 /* Also see NBookmarkHelper::Sort. */
-int CALLBACK ShellBrowserImpl::Sort(int InternalIndex1, int InternalIndex2) const
+int ShellBrowserImpl::Sort(SortContext &context, int InternalIndex1, int InternalIndex2) const
 {
 	int comparisonResult = 0;
 
-	BasicItemInfo_t basicItemInfo1 = getBasicItemInfo(InternalIndex1);
-	BasicItemInfo_t basicItemInfo2 = getBasicItemInfo(InternalIndex2);
+	const auto &basicItemInfo1 = context.GetItem(InternalIndex1);
+	const auto &basicItemInfo2 = context.GetItem(InternalIndex2);
 
 	bool isFolder1 = ((basicItemInfo1.wfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 						 == FILE_ATTRIBUTE_DIRECTORY)
@@ -51,12 +79,12 @@ int CALLBACK ShellBrowserImpl::Sort(int InternalIndex1, int InternalIndex2) cons
 	/* Folders will by default be sorted separately from files,
 	except in the recycle bin. */
 	if (!m_config->globalFolderSettings.displayMixedFilesAndFolders && isFolder1 && !isFolder2
-		&& !CompareVirtualFolders(CSIDL_BITBUCKET))
+		&& !context.IsRecycleBin())
 	{
 		comparisonResult = -1;
 	}
 	else if (!m_config->globalFolderSettings.displayMixedFilesAndFolders && !isFolder1 && isFolder2
-		&& !CompareVirtualFolders(CSIDL_BITBUCKET))
+		&& !context.IsRecycleBin())
 	{
 		comparisonResult = 1;
 	}

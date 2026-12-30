@@ -5,7 +5,10 @@
 #pragma once
 
 #include "../Helper/ShellHelper.h"
+#include <CommCtrl.h>
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
 class DirectoryWatcher;
@@ -24,6 +27,30 @@ enum class ShellTreeNodeType
 	Child
 };
 
+// Determines the position of an item. Retrieving this information is slow, so it's only done once
+// for each item, rather than each time two items are compared.
+struct ShellTreeSortKey
+{
+	// The groups are shown in this order.
+	enum class Group
+	{
+		Drive,
+		Virtual,
+		FileSystem
+	};
+
+	static ShellTreeSortKey Create(IShellFolder *parentFolder, PCITEMID_CHILD childPidl,
+		PCIDLIST_ABSOLUTE fullPidl);
+	static ShellTreeSortKey Create(PCIDLIST_ABSOLUTE fullPidl);
+
+	int Compare(const ShellTreeSortKey &other, bool useNaturalSortOrder) const;
+
+	bool operator==(const ShellTreeSortKey &) const = default;
+
+	Group group = Group::Virtual;
+	std::wstring name;
+};
+
 class ShellTreeNode
 {
 public:
@@ -34,6 +61,14 @@ public:
 	IShellItem2 *GetShellItem() const;
 	ShellTreeNodeType GetType() const;
 	unique_pidl_absolute GetFullPidl() const;
+
+	// The item in the treeview control.
+	HTREEITEM GetTreeItem() const;
+	void SetTreeItem(HTREEITEM treeItem);
+
+	// If the key hasn't been set, it's retrieved.
+	const ShellTreeSortKey &GetSortKey() const;
+	void SetSortKey(ShellTreeSortKey sortKey);
 
 	void UpdateItemDetails(PCIDLIST_ABSOLUTE simpleUpdatedPidl);
 
@@ -47,6 +82,10 @@ public:
 	void RemoveAllChildren();
 
 	const ShellTreeNodes &GetChildren() const;
+
+	// Returns the child that is, or contains, the specified item. This node should contain the
+	// item. isExactMatch indicates whether the child is the item itself.
+	ShellTreeNode *FindChildContaining(PCIDLIST_ABSOLUTE pidl, bool &isExactMatch) const;
 
 private:
 	void UpdateShellItem(PCIDLIST_ABSOLUTE simpleUpdatedPidl);
@@ -74,6 +113,9 @@ private:
 	// to an item at its previous path. Only GetFullPidl() should be used to retrieve the pidl of a
 	// node.
 	wil::com_ptr_nothrow<IShellItem2> m_shellItem;
+
+	HTREEITEM m_treeItem = nullptr;
+	mutable std::optional<ShellTreeSortKey> m_sortKey;
 
 	std::unique_ptr<DirectoryWatcher> m_directoryWatcher;
 

@@ -6,6 +6,7 @@
 
 #include "../Helper/ShellHelper.h"
 #include <wil/resource.h>
+#include <any>
 
 struct BasicItemInfo_t
 {
@@ -33,6 +34,10 @@ struct BasicItemInfo_t
 	bool isFindDataValid;
 	TCHAR szDisplayName[MAX_PATH];
 	bool isRoot;
+
+	// The value the item is sorted by. As retrieving it can be slow (e.g. because a file has to be
+	// read), that's only done once while sorting. See SortHelper.cpp. This isn't copied.
+	mutable std::any sortValue;
 
 	std::wstring getFullPath() const
 	{

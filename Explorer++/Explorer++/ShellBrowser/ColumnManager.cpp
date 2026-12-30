@@ -157,12 +157,20 @@ void ShellBrowserImpl::SetGitItemStates(const std::wstring &directory,
 		return;
 	}
 
+	bool hadStates =
+		m_gitDirectory == m_directoryState.directory && m_gitItemStates != Git::ItemStates{};
 	m_gitDirectory = directory;
 	m_gitItemStates = states;
 
 	if (directory != m_directoryState.directory)
 	{
 		// The items will be added later.
+		return;
+	}
+
+	if (!hadStates && states == Git::ItemStates{})
+	{
+		// None of the items had, or has, a state (e.g. since the folder isn't in a repository).
 		return;
 	}
 

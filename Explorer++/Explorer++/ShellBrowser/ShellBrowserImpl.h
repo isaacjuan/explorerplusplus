@@ -4,12 +4,13 @@
 
 #pragma once
 
-#include "Git/GitItemStates.h"
 #include "BrowserCommandTarget.h"
 #include "ClipboardOperations.h"
 #include "Columns.h"
 #include "DirectoryWatcher.h"
 #include "FolderSettings.h"
+#include "Git/GitItemStates.h"
+#include "ItemData.h"
 #include "MainFontSetter.h"
 #include "NavigationManager.h"
 #include "ScopedBrowserCommandTarget.h"
@@ -211,6 +212,29 @@ private:
 		}
 	};
 
+	// Holds the items while they're being sorted, so that the details of an item are only retrieved
+	// once, rather than for each comparison.
+	class SortContext
+	{
+	public:
+		explicit SortContext(const ShellBrowserImpl *shellBrowser) : m_shellBrowser(shellBrowser)
+		{
+		}
+
+		const ShellBrowserImpl *GetShellBrowser() const
+		{
+			return m_shellBrowser;
+		}
+
+		const BasicItemInfo_t &GetItem(int internalIndex);
+		bool IsRecycleBin();
+
+	private:
+		const ShellBrowserImpl *const m_shellBrowser;
+		std::unordered_map<int, BasicItemInfo_t> m_items;
+		std::optional<bool> m_isRecycleBin;
+	};
+
 	struct AwaitingAdd_t
 	{
 		int iItem;
@@ -312,6 +336,7 @@ private:
 		std::wstring directory;
 		wil::com_ptr_nothrow<IShellFolder> shellFolder;
 		bool virtualFolder = false;
+		std::optional<bool> isRecycleBin;
 		int itemIDCounter = 0;
 
 		/* Stores information on files that have
@@ -385,7 +410,7 @@ private:
 
 	/* Browsing support. */
 	void OnNavigationStarted(const NavigationRequest *request);
-	static std::optional<ItemInfo_t> GetItemInformation(IShellFolder *shellFolder,
+	std::optional<ItemInfo_t> GetItemInformation(IShellFolder *shellFolder,
 		PCIDLIST_ABSOLUTE pidlDirectory, PCITEMID_CHILD pidlChild);
 	void ChangeFolders(const PidlAbsolute &directory);
 	void PrepareToChangeFolders();
@@ -402,7 +427,7 @@ private:
 	BOOL IsFileFiltered(const ItemInfo_t &itemInfo) const;
 	std::optional<int> AddItemInternal(IShellFolder *shellFolder, PCIDLIST_ABSOLUTE pidlDirectory,
 		PCITEMID_CHILD pidlChild, int itemIndex, BOOL setPosition);
-	int AddItemInternal(int itemIndex, const ItemInfo_t &itemInfo, BOOL setPosition);
+	int AddItemInternal(int itemIndex, ItemInfo_t itemInfo, BOOL setPosition);
 	static HRESULT ExtractFindDataUsingPropertyStore(IShellFolder *shellFolder,
 		PCITEMID_CHILD pidlChild, WIN32_FIND_DATA &output);
 	std::vector<PidlAbsolute> GetItemsToSelectAfterNavigation(const NavigationRequest *request);
@@ -502,7 +527,9 @@ private:
 
 	/* Sorting. */
 	void SortFolder();
-	int CALLBACK Sort(int InternalIndex1, int InternalIndex2) const;
+	void SortListView();
+	int Sort(SortContext &context, int InternalIndex1, int InternalIndex2) const;
+	bool IsItemSorted(int itemIndex) const;
 
 	/* Listview column support. */
 	void AddFirstColumn();

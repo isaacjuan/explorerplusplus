@@ -7,6 +7,33 @@
 #include "ItemData.h"
 #include <wil/common.h>
 #include <propvarutil.h>
+#include <memory>
+#include <optional>
+
+namespace
+{
+
+template <typename Getter>
+const auto &GetSortValue(const BasicItemInfo_t &itemInfo, Getter getter)
+{
+	using Value = decltype(getter(itemInfo));
+
+	if (!std::any_cast<Value>(&itemInfo.sortValue))
+	{
+		itemInfo.sortValue = getter(itemInfo);
+	}
+
+	return *std::any_cast<Value>(&itemInfo.sortValue);
+}
+
+template <typename Getter>
+int CompareText(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2, Getter getter)
+{
+	return StrCmpLogicalW(GetSortValue(itemInfo1, getter).c_str(),
+		GetSortValue(itemInfo2, getter).c_str());
+}
+
+}
 
 int SortByName(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2,
 	const GlobalFolderSettings &globalFolderSettings)
@@ -33,8 +60,12 @@ int SortByName(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo
 		}
 	}
 
-	std::wstring name1 = GetNameColumnText(itemInfo1, globalFolderSettings);
-	std::wstring name2 = GetNameColumnText(itemInfo2, globalFolderSettings);
+	auto getName = [&](const auto &itemInfo)
+	{
+		return GetNameColumnText(itemInfo, globalFolderSettings);
+	};
+	const auto &name1 = GetSortValue(itemInfo1, getName);
+	const auto &name2 = GetSortValue(itemInfo2, getName);
 
 	if (globalFolderSettings.useNaturalSortOrder)
 	{
@@ -125,10 +156,8 @@ int SortByType(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo
 		return 1;
 	}
 
-	std::wstring type1 = GetTypeColumnText(itemInfo1);
-	std::wstring type2 = GetTypeColumnText(itemInfo2);
-
-	return StrCmpLogicalW(type1.c_str(), type2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetTypeColumnText(itemInfo); });
 }
 
 int SortByDate(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2,
@@ -202,82 +231,64 @@ int SortByTotalSize(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &ite
 
 int SortByAttributes(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring attributeString1 = GetAttributeColumnText(itemInfo1);
-	std::wstring attributeString2 = GetAttributeColumnText(itemInfo2);
-
-	return StrCmpLogicalW(attributeString1.c_str(), attributeString2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetAttributeColumnText(itemInfo); });
 }
 
 int SortByRealSize(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	ULARGE_INTEGER realFileSize1;
-	bool res1 = GetRealSizeColumnRawData(itemInfo1, realFileSize1);
-
-	ULARGE_INTEGER realFileSize2;
-	bool res2 = GetRealSizeColumnRawData(itemInfo2, realFileSize2);
-
-	if (res1 && !res2)
+	auto getRealSize = [](const auto &itemInfo) -> std::optional<ULONGLONG>
 	{
-		return 1;
-	}
-	else if (!res1 && res2)
-	{
-		return -1;
-	}
-	else if (!res1 && !res2)
+		ULARGE_INTEGER realFileSize;
+
+		if (!GetRealSizeColumnRawData(itemInfo, realFileSize))
+		{
+			return std::nullopt;
+		}
+
+		return realFileSize.QuadPart;
+	};
+	const auto &realFileSize1 = GetSortValue(itemInfo1, getRealSize);
+	const auto &realFileSize2 = GetSortValue(itemInfo2, getRealSize);
+
+	// Items without a size are placed first.
+	if (realFileSize1 == realFileSize2)
 	{
 		return 0;
 	}
 
-	if (realFileSize1.QuadPart > realFileSize2.QuadPart)
-	{
-		return 1;
-	}
-	else if (realFileSize1.QuadPart < realFileSize2.QuadPart)
-	{
-		return -1;
-	}
-
-	return 0;
+	return realFileSize1 < realFileSize2 ? -1 : 1;
 }
 
 int SortByShortName(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring shortName1 = GetShortNameColumnText(itemInfo1);
-	std::wstring shortName2 = GetShortNameColumnText(itemInfo2);
-
-	return StrCmpLogicalW(shortName1.c_str(), shortName2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetShortNameColumnText(itemInfo); });
 }
 
 int SortByOwner(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring owner1 = GetOwnerColumnText(itemInfo1);
-	std::wstring owner2 = GetOwnerColumnText(itemInfo2);
-
-	return StrCmpLogicalW(owner1.c_str(), owner2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetOwnerColumnText(itemInfo); });
 }
 
 int SortByVersionInfo(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2,
 	VersionInfoType versionInfoType)
 {
-	std::wstring versionInfo1 = GetVersionColumnText(itemInfo1, versionInfoType);
-	std::wstring versionInfo2 = GetVersionColumnText(itemInfo2, versionInfoType);
-
-	return StrCmpLogicalW(versionInfo1.c_str(), versionInfo2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetVersionColumnText(itemInfo, versionInfoType); });
 }
 
 int SortByShortcutTo(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring resolvedLinkPath1 = GetShortcutToColumnText(itemInfo1);
-	std::wstring resolvedLinkPath2 = GetShortcutToColumnText(itemInfo2);
-
-	return StrCmpLogicalW(resolvedLinkPath1.c_str(), resolvedLinkPath2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetShortcutToColumnText(itemInfo); });
 }
 
 int SortByHardlinks(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	auto numHardLinks1 = GetHardLinksColumnRawData(itemInfo1);
-	auto numHardLinks2 = GetHardLinksColumnRawData(itemInfo2);
+	const auto &numHardLinks1 = GetSortValue(itemInfo1, GetHardLinksColumnRawData);
+	const auto &numHardLinks2 = GetSortValue(itemInfo2, GetHardLinksColumnRawData);
 
 	if (!numHardLinks1 && !numHardLinks2)
 	{
@@ -299,88 +310,66 @@ int SortByHardlinks(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &ite
 
 int SortByExtension(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring extension1 = GetExtensionColumnText(itemInfo1);
-	std::wstring extension2 = GetExtensionColumnText(itemInfo2);
-
-	return StrCmpLogicalW(extension1.c_str(), extension2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetExtensionColumnText(itemInfo); });
 }
 
 int SortByItemDetails(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2,
 	const SHCOLUMNID *pscid)
 {
-	VARIANT vt1;
-	HRESULT hr1 = GetItemDetailsRawData(itemInfo1, pscid, &vt1);
-
-	VARIANT vt2;
-	HRESULT hr2 = GetItemDetailsRawData(itemInfo2, pscid, &vt2);
-
-	int ret = 0;
-
-	if (SUCCEEDED(hr1) && SUCCEEDED(hr2) && vt1.vt == vt2.vt)
+	// The value is null if the item doesn't have the property.
+	auto getDetails = [pscid](const auto &itemInfo)
 	{
-		ret = VariantCompare(vt1, vt2);
+		auto details = std::make_shared<wil::unique_variant>();
+		HRESULT hr = GetItemDetailsRawData(itemInfo, pscid, details->addressof());
+		return SUCCEEDED(hr) ? details : nullptr;
+	};
+	const auto &details1 = GetSortValue(itemInfo1, getDetails);
+	const auto &details2 = GetSortValue(itemInfo2, getDetails);
+
+	if (!details1 || !details2 || details1->vt != details2->vt)
+	{
+		return 0;
 	}
 
-	if (SUCCEEDED(hr1))
-	{
-		VariantClear(&vt1);
-	}
-
-	if (SUCCEEDED(hr2))
-	{
-		VariantClear(&vt2);
-	}
-
-	return ret;
+	return VariantCompare(*details1, *details2);
 }
 
 int SortByImageProperty(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2,
 	PROPID PropertyId)
 {
-	std::wstring imageProperty1 = GetImageColumnText(itemInfo1, PropertyId);
-	std::wstring imageProperty2 = GetImageColumnText(itemInfo2, PropertyId);
-
-	return StrCmpLogicalW(imageProperty1.c_str(), imageProperty2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetImageColumnText(itemInfo, PropertyId); });
 }
 
 int SortByVirtualComments(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring comments1 = GetControlPanelCommentsColumnText(itemInfo1);
-	std::wstring comments2 = GetControlPanelCommentsColumnText(itemInfo2);
-
-	return StrCmpLogicalW(comments1.c_str(), comments2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetControlPanelCommentsColumnText(itemInfo); });
 }
 
 int SortByFileSystem(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring fileSystemName1 = GetFileSystemColumnText(itemInfo1);
-	std::wstring fileSystemName2 = GetFileSystemColumnText(itemInfo2);
-
-	return StrCmpLogicalW(fileSystemName1.c_str(), fileSystemName2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetFileSystemColumnText(itemInfo); });
 }
 
 int SortByPrinterProperty(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2,
 	PrinterInformationType printerInformationType)
 {
-	std::wstring printerInformation1 = GetPrinterColumnText(itemInfo1, printerInformationType);
-	std::wstring printerInformation2 = GetPrinterColumnText(itemInfo2, printerInformationType);
-
-	return StrCmpLogicalW(printerInformation1.c_str(), printerInformation2.c_str());
+	return CompareText(itemInfo1, itemInfo2, [&](const auto &itemInfo)
+		{ return GetPrinterColumnText(itemInfo, printerInformationType); });
 }
 
 int SortByNetworkAdapterStatus(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2)
 {
-	std::wstring status1 = GetNetworkAdapterColumnText(itemInfo1);
-	std::wstring status2 = GetNetworkAdapterColumnText(itemInfo2);
-
-	return StrCmpLogicalW(status1.c_str(), status2.c_str());
+	return CompareText(itemInfo1, itemInfo2,
+		[&](const auto &itemInfo) { return GetNetworkAdapterColumnText(itemInfo); });
 }
 
 int SortByMediaMetadata(const BasicItemInfo_t &itemInfo1, const BasicItemInfo_t &itemInfo2,
 	MediaMetadataType mediaMetadataType)
 {
-	std::wstring mediaMetadata1 = GetMediaMetadataColumnText(itemInfo1, mediaMetadataType);
-	std::wstring mediaMetadata2 = GetMediaMetadataColumnText(itemInfo2, mediaMetadataType);
-
-	return StrCmpLogicalW(mediaMetadata1.c_str(), mediaMetadata2.c_str());
+	return CompareText(itemInfo1, itemInfo2, [&](const auto &itemInfo)
+		{ return GetMediaMetadataColumnText(itemInfo, mediaMetadataType); });
 }

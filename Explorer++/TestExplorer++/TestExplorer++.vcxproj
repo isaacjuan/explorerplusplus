@@ -324,6 +324,7 @@
     <ClCompile Include="ControlsTest.cpp" />
     <ClCompile Include="CustomFontStorageTest.cpp" />
     <ClCompile Include="ShellBrowserTest.cpp" />
+    <ClCompile Include="ShellTreeNodeTest.cpp" />
     <ClCompile Include="SortGroupMenuTest.cpp" />
     <ClCompile Include="TabBarTest.cpp" />
     <ClCompile Include="TabContextMenuTest.cpp" />

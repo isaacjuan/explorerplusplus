@@ -261,13 +261,13 @@ std::optional<int> ShellBrowserImpl::AddItemInternal(IShellFolder *shellFolder,
 		return std::nullopt;
 	}
 
-	return AddItemInternal(itemIndex, *itemInfo, setPosition);
+	return AddItemInternal(itemIndex, std::move(*itemInfo), setPosition);
 }
 
-int ShellBrowserImpl::AddItemInternal(int itemIndex, const ItemInfo_t &itemInfo, BOOL setPosition)
+int ShellBrowserImpl::AddItemInternal(int itemIndex, ItemInfo_t itemInfo, BOOL setPosition)
 {
 	int itemId = GenerateUniqueItemId();
-	m_itemInfoMap.insert({ itemId, itemInfo });
+	m_itemInfoMap.emplace(itemId, std::move(itemInfo));
 
 	AwaitingAdd_t awaitingAdd;
 
@@ -319,11 +319,14 @@ std::optional<ShellBrowserImpl::ItemInfo_t> ShellBrowserImpl::GetItemInformation
 
 	SHGDNF displayNameFlags = SHGDN_INFOLDER;
 
-	unique_pidl_absolute recycleBinPidl;
-	hr = SHGetKnownFolderIDList(FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, nullptr,
-		wil::out_param(recycleBinPidl));
-
-	bool isRecycleBin = SUCCEEDED(hr) && ArePidlsEquivalent(pidlDirectory, recycleBinPidl.get());
+	if (!m_directoryState.isRecycleBin)
+	{
+		unique_pidl_absolute recycleBinPidl;
+		hr = SHGetKnownFolderIDList(FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, nullptr,
+			wil::out_param(recycleBinPidl));
+		m_directoryState.isRecycleBin =
+			SUCCEEDED(hr) && ArePidlsEquivalent(pidlDirectory, recycleBinPidl.get());
+	}
 
 	// SHGDN_INFOLDER | SHGDN_FORPARSING is used to ensure that the name retrieved for a filesystem
 	// file contains an extension, even if extensions are hidden in Windows Explorer. When using
@@ -331,7 +334,7 @@ std::optional<ShellBrowserImpl::ItemInfo_t> ShellBrowserImpl::GetItemInformation
 	// hidden in Windows Explorer.
 	// Note that the recycle bin is excluded here, as the parsing names for the items are completely
 	// different to their regular display names.
-	if (!isRecycleBin && WI_IsFlagSet(attributes, SFGAO_FILESYSTEM)
+	if (!*m_directoryState.isRecycleBin && WI_IsFlagSet(attributes, SFGAO_FILESYSTEM)
 		&& WI_IsFlagClear(attributes, SFGAO_FOLDER))
 	{
 		WI_SetFlag(displayNameFlags, SHGDN_FORPARSING);
@@ -475,7 +478,7 @@ void ShellBrowserImpl::AddNavigationItems(const NavigationRequest *request,
 
 	for (auto &item : items)
 	{
-		AddItemInternal(-1, item, FALSE);
+		AddItemInternal(-1, std::move(item), FALSE);
 	}
 
 	ScopedRedrawDisabler redrawDisabler(m_listView);
@@ -506,7 +509,7 @@ std::vector<ShellBrowserImpl::ItemInfo_t> ShellBrowserImpl::GetItemInformationFr
 
 		if (item)
 		{
-			items.push_back(*item);
+			items.push_back(std::move(*item));
 		}
 	}
 

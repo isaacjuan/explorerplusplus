@@ -683,8 +683,29 @@ std::optional<int> ShellBrowserImpl::GetItemIndexForPidl(PCIDLIST_ABSOLUTE pidl)
 
 std::optional<int> ShellBrowserImpl::GetItemInternalIndexForPidl(PCIDLIST_ABSOLUTE pidl) const
 {
-	auto itr = std::find_if(m_itemInfoMap.begin(), m_itemInfoMap.end(), [pidl](const auto &pair)
-		{ return ArePidlsEquivalent(pidl, pair.second.pidlComplete.Raw()); });
+	if (!m_directoryState.shellFolder || ILIsEmpty(pidl))
+	{
+		return std::nullopt;
+	}
+
+	unique_pidl_absolute parentPidl(ILCloneFull(pidl));
+	ILRemoveLastID(parentPidl.get());
+
+	if (!ArePidlsEquivalent(parentPidl.get(), m_directoryState.pidlDirectory.Raw()))
+	{
+		return std::nullopt;
+	}
+
+	// All items have the same parent. So only the last part, which is different for each item, is
+	// compared, as there can be thousands of them.
+	auto childPidl = ILFindLastID(pidl);
+	auto itr = std::ranges::find_if(m_itemInfoMap,
+		[this, childPidl](const auto &pair)
+		{
+			HRESULT hr = m_directoryState.shellFolder->CompareIDs(SHCIDS_CANONICALONLY, childPidl,
+				pair.second.pridl.Raw());
+			return SUCCEEDED(hr) && HRESULT_CODE(hr) == 0;
+		});
 
 	if (itr == m_itemInfoMap.end())
 	{
@@ -749,46 +770,37 @@ int ShellBrowserImpl::GenerateUniqueItemId()
 
 int ShellBrowserImpl::DetermineItemSortedPosition(LPARAM lParam) const
 {
-	LVITEM lvItem;
-	BOOL bItem;
-	int res = 1;
-	int nItems = 0;
-	int i = 0;
+	SortContext context(this);
+	int first = 0;
+	int last = ListView_GetItemCount(m_listView);
 
-	nItems = ListView_GetItemCount(m_listView);
-
-	while (res > 0 && i < nItems)
+	// The items are already sorted. This finds the first item that shouldn't be before the new one.
+	while (first < last)
 	{
-		lvItem.mask = LVIF_PARAM;
-		lvItem.iItem = i;
-		lvItem.iSubItem = 0;
-		bItem = ListView_GetItem(m_listView, &lvItem);
+		int middle = first + (last - first) / 2;
 
-		if (bItem)
+		if (Sort(context, static_cast<int>(lParam), GetItemInternalIndex(middle)) > 0)
 		{
-			res = Sort(static_cast<int>(lParam), static_cast<int>(lvItem.lParam));
+			first = middle + 1;
 		}
 		else
 		{
-			res = 0;
+			last = middle;
 		}
-
-		i++;
 	}
 
-	/* The item will always be inserted BEFORE
-	the item at position i that we specify here.
-	For example, specifying 0, will place the item
-	at 0 (and push 0 to 1), specifying 1 will place
-	the item at 1 (and push 1 to 2).
-	Therefore, to place in the last position, need
-	to place AFTER last item. */
-	if ((i - 1) == nItems - 1 && res > 0)
-	{
-		i++;
-	}
+	return first;
+}
 
-	return i - 1;
+bool ShellBrowserImpl::IsItemSorted(int itemIndex) const
+{
+	SortContext context(this);
+	int internalIndex = GetItemInternalIndex(itemIndex);
+
+	return (itemIndex == 0
+			   || Sort(context, GetItemInternalIndex(itemIndex - 1), internalIndex) <= 0)
+		&& (itemIndex == ListView_GetItemCount(m_listView) - 1
+			|| Sort(context, internalIndex, GetItemInternalIndex(itemIndex + 1)) <= 0);
 }
 
 int ShellBrowserImpl::GetNumItems() const

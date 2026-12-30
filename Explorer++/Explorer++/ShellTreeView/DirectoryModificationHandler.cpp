@@ -144,8 +144,10 @@ void ShellTreeView::OnItemAdded(PCIDLIST_ABSOLUTE simplePidl)
 		pidl = simplePidl;
 	}
 
-	AddItem(parentItem, pidl);
-	SortChildren(parentItem);
+	auto *parentNode = GetNodeFromTreeViewItem(parentItem);
+	auto sortKey = ShellTreeSortKey::Create(pidl);
+	auto insertAfter = FindSortedPosition(parentNode, sortKey);
+	AddItem(parentNode, pidl, insertAfter, std::move(sortKey));
 }
 
 // Item renames and updates are both handled by this function. That makes more sense than handling
@@ -174,6 +176,7 @@ void ShellTreeView::OnItemUpdated(PCIDLIST_ABSOLUTE simplePidl, PCIDLIST_ABSOLUT
 	}
 
 	ShellTreeNode *node = GetNodeFromTreeViewItem(item);
+	auto previousSortKey = node->GetSortKey();
 	node->UpdateItemDetails(currentPidl);
 
 	// Directory monitoring only needs to be restarted if the parsing name changed. Updates to the
@@ -213,7 +216,7 @@ void ShellTreeView::OnItemUpdated(PCIDLIST_ABSOLUTE simplePidl, PCIDLIST_ABSOLUT
 
 	// Even if the parsing name hasn't changed, the display name might have changed, in which case
 	// the items should be sorted.
-	if (parent)
+	if (parent && node->GetSortKey() != previousSortKey)
 	{
 		SortChildren(parent);
 	}

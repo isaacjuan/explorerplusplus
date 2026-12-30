@@ -8,6 +8,7 @@
 #include "DirectoryWatcher.h"
 #include "MainFontSetter.h"
 #include "ScopedBrowserCommandTarget.h"
+#include "ShellTreeNode.h"
 #include "../Helper/ClipboardHelper.h"
 #include "../Helper/FileOperations.h"
 #include "../Helper/ScopedDropTargetRegistration.h"
@@ -28,7 +29,6 @@ class CachedIcons;
 class ClipboardStore;
 struct Config;
 class ShellBrowser;
-class ShellTreeNode;
 
 class ShellTreeView : public BrowserCommandTarget, private ShellDropTargetDelegate<HTREEITEM>
 {
@@ -120,7 +120,10 @@ private:
 	void OnShowQuickAccessUpdated(bool newValue);
 	int CALLBACK CompareItems(LPARAM lParam1, LPARAM lParam2);
 	HRESULT ExpandDirectory(HTREEITEM hParent);
-	HTREEITEM AddItem(HTREEITEM parent, PCIDLIST_ABSOLUTE pidl, HTREEITEM insertAfter = TVI_LAST);
+	HTREEITEM AddItem(ShellTreeNode *parentNode, PCIDLIST_ABSOLUTE pidl,
+		HTREEITEM insertAfter = TVI_LAST, std::optional<ShellTreeSortKey> sortKey = std::nullopt);
+	HTREEITEM FindSortedPosition(const ShellTreeNode *parentNode,
+		const ShellTreeSortKey &sortKey) const;
 	void SortChildren(HTREEITEM parent);
 	void OnGetDisplayInfo(NMTVDISPINFO *pnmtvdi);
 	void OnSelectionChanged(const NMTREEVIEW *eventInfo);

@@ -752,58 +752,10 @@ int CALLBACK ShellTreeView::CompareItemsStub(LPARAM lParam1, LPARAM lParam2, LPA
 
 int CALLBACK ShellTreeView::CompareItems(LPARAM lParam1, LPARAM lParam2)
 {
-	TCHAR szTemp[MAX_PATH];
-
-	const ShellTreeNode *node1 = reinterpret_cast<ShellTreeNode *>(lParam1);
-	const ShellTreeNode *node2 = reinterpret_cast<ShellTreeNode *>(lParam2);
-
-	auto pidl1 = node1->GetFullPidl();
-	auto pidl2 = node2->GetFullPidl();
-
-	std::wstring displayName1;
-	GetDisplayName(pidl1.get(), SHGDN_FORPARSING, displayName1);
-
-	std::wstring displayName2;
-	GetDisplayName(pidl2.get(), SHGDN_FORPARSING, displayName2);
-
-	if (PathIsRoot(displayName1.c_str()) && !PathIsRoot(displayName2.c_str()))
-	{
-		return -1;
-	}
-	else if (!PathIsRoot(displayName1.c_str()) && PathIsRoot(displayName2.c_str()))
-	{
-		return 1;
-	}
-	else if (PathIsRoot(displayName1.c_str()) && PathIsRoot(displayName2.c_str()))
-	{
-		return lstrcmpi(displayName1.c_str(), displayName2.c_str());
-	}
-	else
-	{
-		if (!SHGetPathFromIDList(pidl1.get(), szTemp) && SHGetPathFromIDList(pidl2.get(), szTemp))
-		{
-			return -1;
-		}
-		else if (SHGetPathFromIDList(pidl1.get(), szTemp)
-			&& !SHGetPathFromIDList(pidl2.get(), szTemp))
-		{
-			return 1;
-		}
-		else
-		{
-			GetDisplayName(pidl1.get(), SHGDN_INFOLDER, displayName1);
-			GetDisplayName(pidl2.get(), SHGDN_INFOLDER, displayName2);
-
-			if (m_config->globalFolderSettings.useNaturalSortOrder)
-			{
-				return StrCmpLogicalW(displayName1.c_str(), displayName2.c_str());
-			}
-			else
-			{
-				return StrCmpIW(displayName1.c_str(), displayName2.c_str());
-			}
-		}
-	}
+	const auto *node1 = reinterpret_cast<ShellTreeNode *>(lParam1);
+	const auto *node2 = reinterpret_cast<ShellTreeNode *>(lParam2);
+	return node1->GetSortKey().Compare(node2->GetSortKey(),
+		m_config->globalFolderSettings.useNaturalSortOrder);
 }
 
 HRESULT ShellTreeView::ExpandDirectory(HTREEITEM hParent)
@@ -835,7 +787,12 @@ HRESULT ShellTreeView::ExpandDirectory(HTREEITEM hParent)
 
 	ScopedRedrawDisabler redrawDisabler(m_hTreeView);
 
-	std::vector<unique_pidl_absolute> items;
+	struct Item
+	{
+		unique_pidl_absolute pidl;
+		ShellTreeSortKey sortKey;
+	};
+	std::vector<Item> items;
 
 	unique_pidl_child pidlItem;
 	ULONG uFetched = 1;
@@ -865,23 +822,44 @@ HRESULT ShellTreeView::ExpandDirectory(HTREEITEM hParent)
 			}
 		}
 
-		items.emplace_back(ILCombine(pidlDirectory.get(), pidlItem.get()));
+		unique_pidl_absolute pidl(ILCombine(pidlDirectory.get(), pidlItem.get()));
+		auto sortKey = ShellTreeSortKey::Create(shellFolder2.get(), pidlItem.get(), pidl.get());
+		items.emplace_back(std::move(pidl), std::move(sortKey));
 	}
 
-	for (const auto &item : items)
-	{
-		AddItem(hParent, item.get());
-	}
-
-	SortChildren(hParent);
+	std::ranges::stable_sort(items,
+		[useNaturalSortOrder = m_config->globalFolderSettings.useNaturalSortOrder](
+			const Item &item1, const Item &item2)
+		{ return item1.sortKey.Compare(item2.sortKey, useNaturalSortOrder) < 0; });
 
 	ShellTreeNode *parentNode = GetNodeFromTreeViewItem(hParent);
+	bool hadChildren = !parentNode->GetChildren().empty();
+
+	// If an item is added to the end, the control goes through all of the existing items. So the
+	// previous item is specified instead.
+	HTREEITEM previousItem = TVI_LAST;
+
+	for (auto &item : items)
+	{
+		if (auto treeItem =
+				AddItem(parentNode, item.pidl.get(), previousItem, std::move(item.sortKey)))
+		{
+			previousItem = treeItem;
+		}
+	}
+
+	if (hadChildren)
+	{
+		SortChildren(hParent);
+	}
+
 	StartDirectoryMonitoringForNode(parentNode);
 
 	return hr;
 }
 
-HTREEITEM ShellTreeView::AddItem(HTREEITEM parent, PCIDLIST_ABSOLUTE pidl, HTREEITEM insertAfter)
+HTREEITEM ShellTreeView::AddItem(ShellTreeNode *parentNode, PCIDLIST_ABSOLUTE pidl,
+	HTREEITEM insertAfter, std::optional<ShellTreeSortKey> sortKey)
 {
 	wil::com_ptr_nothrow<IShellItem2> shellItem;
 	HRESULT hr = SHCreateItemFromIDList(pidl, IID_PPV_ARGS(&shellItem));
@@ -908,7 +886,7 @@ HTREEITEM ShellTreeView::AddItem(HTREEITEM parent, PCIDLIST_ABSOLUTE pidl, HTREE
 		return nullptr;
 	}
 
-	ShellTreeNodeType nodeType = parent ? ShellTreeNodeType::Child : ShellTreeNodeType::Root;
+	ShellTreeNodeType nodeType = parentNode ? ShellTreeNodeType::Child : ShellTreeNodeType::Root;
 	auto node = std::make_unique<ShellTreeNode>(nodeType, pidl, shellItem.get());
 
 	wil::unique_cotaskmem_string displayName;
@@ -922,9 +900,13 @@ HTREEITEM ShellTreeView::AddItem(HTREEITEM parent, PCIDLIST_ABSOLUTE pidl, HTREE
 
 	auto *rawNode = node.get();
 
-	if (parent)
+	if (sortKey)
 	{
-		auto *parentNode = GetNodeFromTreeViewItem(parent);
+		rawNode->SetSortKey(std::move(*sortKey));
+	}
+
+	if (parentNode)
+	{
 		parentNode->AddChild(std::move(node));
 	}
 	else
@@ -945,13 +927,36 @@ HTREEITEM ShellTreeView::AddItem(HTREEITEM parent, PCIDLIST_ABSOLUTE pidl, HTREE
 
 	TVINSERTSTRUCT tvInsertData = {};
 	tvInsertData.hInsertAfter = insertAfter;
-	tvInsertData.hParent = parent;
+	tvInsertData.hParent = parentNode ? parentNode->GetTreeItem() : nullptr;
 	tvInsertData.itemex = tvItem;
 
 	auto item = TreeView_InsertItem(m_hTreeView, &tvInsertData);
 	CHECK(item);
+	rawNode->SetTreeItem(item);
 
 	return item;
+}
+
+// Returns the item a new child should be inserted after.
+HTREEITEM ShellTreeView::FindSortedPosition(const ShellTreeNode *parentNode,
+	const ShellTreeSortKey &sortKey) const
+{
+	bool useNaturalSortOrder = m_config->globalFolderSettings.useNaturalSortOrder;
+	const ShellTreeNode *previousNode = nullptr;
+
+	for (const auto &child : parentNode->GetChildren())
+	{
+		const auto &childKey = child->GetSortKey();
+
+		if (childKey.Compare(sortKey, useNaturalSortOrder) <= 0
+			&& (!previousNode
+				|| previousNode->GetSortKey().Compare(childKey, useNaturalSortOrder) < 0))
+		{
+			previousNode = child.get();
+		}
+	}
+
+	return previousNode ? previousNode->GetTreeItem() : TVI_FIRST;
 }
 
 void ShellTreeView::SortChildren(HTREEITEM parent)
@@ -1040,64 +1045,47 @@ HTREEITEM ShellTreeView::LocateExistingItem(PCIDLIST_ABSOLUTE pidlDirectory)
 HTREEITEM ShellTreeView::LocateItemInternal(PCIDLIST_ABSOLUTE pidlDirectory,
 	BOOL bOnlyLocateExistingItem)
 {
-	HTREEITEM hRoot;
-	HTREEITEM hItem;
-	TVITEMEX item;
-	BOOL bFound = FALSE;
+	ShellTreeNode *node = nullptr;
 
-	/* Get the root of the tree (root of namespace). */
-	hRoot = TreeView_GetRoot(m_hTreeView);
-	hItem = hRoot;
-
-	item.mask = TVIF_PARAM | TVIF_HANDLE;
-	item.hItem = hItem;
-	TreeView_GetItem(m_hTreeView, &item);
-
-	/* Keep searching until the specified item
-	is found or it is found the item does not
-	exist in the treeview.
-	Look through each item, once an ancestor is
-	found, look through it's children, expanding
-	the parent node if necessary. */
-	while (!bFound && hItem != nullptr)
+	// Find the root item that is, or contains, the specified item.
+	for (auto item = TreeView_GetRoot(m_hTreeView); item;
+		item = TreeView_GetNextSibling(m_hTreeView, item))
 	{
-		auto *node = reinterpret_cast<ShellTreeNode *>(item.lParam);
-		auto currentPidl = node->GetFullPidl();
+		auto *rootNode = GetNodeFromTreeViewItem(item);
+		auto rootPidl = rootNode->GetFullPidl();
 
-		if (ArePidlsEquivalent(currentPidl.get(), pidlDirectory))
+		if (ArePidlsEquivalent(rootPidl.get(), pidlDirectory))
 		{
-			bFound = TRUE;
+			return item;
+		}
 
+		if (ILIsParent(rootPidl.get(), pidlDirectory, FALSE))
+		{
+			node = rootNode;
 			break;
 		}
-
-		if (ILIsParent(currentPidl.get(), pidlDirectory, FALSE))
-		{
-			if ((TreeView_GetChild(m_hTreeView, hItem)) == nullptr)
-			{
-				if (bOnlyLocateExistingItem)
-				{
-					return nullptr;
-				}
-				else
-				{
-					SendMessage(m_hTreeView, TVM_EXPAND, TVE_EXPAND, (LPARAM) hItem);
-				}
-			}
-
-			hItem = TreeView_GetChild(m_hTreeView, hItem);
-		}
-		else
-		{
-			hItem = TreeView_GetNextSibling(m_hTreeView, hItem);
-		}
-
-		item.mask = TVIF_PARAM | TVIF_HANDLE;
-		item.hItem = hItem;
-		TreeView_GetItem(m_hTreeView, &item);
 	}
 
-	return hItem;
+	// Go through the levels below that, expanding the items if necessary.
+	bool isExactMatch = false;
+
+	while (node && !isExactMatch)
+	{
+		if (node->GetChildren().empty())
+		{
+			if (bOnlyLocateExistingItem)
+			{
+				return nullptr;
+			}
+
+			SendMessage(m_hTreeView, TVM_EXPAND, TVE_EXPAND,
+				reinterpret_cast<LPARAM>(node->GetTreeItem()));
+		}
+
+		node = node->FindChildContaining(pidlDirectory, isExactMatch);
+	}
+
+	return node ? node->GetTreeItem() : nullptr;
 }
 
 void ShellTreeView::OnMiddleButtonDown(const POINT *pt)

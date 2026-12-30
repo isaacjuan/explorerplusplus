@@ -347,9 +347,13 @@ void ShellBrowserImpl::UpdateItem(PCIDLIST_ABSOLUTE pidl, PCIDLIST_ABSOLUTE upda
 		InsertItemIntoGroup(*itemIndex, groupId);
 	}
 
-	// It's not safe to use itemIndex past this point.
-	ListView_SortItems(m_listView, SortStub, this);
-	itemIndex.reset();
+	// The other items haven't changed.
+	if (!IsItemSorted(*itemIndex))
+	{
+		// It's not safe to use itemIndex past this point.
+		SortListView();
+		itemIndex.reset();
+	}
 }
 
 void ShellBrowserImpl::OnItemRenamed(PCIDLIST_ABSOLUTE simplePidlOld,

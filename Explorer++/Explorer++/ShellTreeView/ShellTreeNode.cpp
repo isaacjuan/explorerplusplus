@@ -7,6 +7,56 @@
 #include "DirectoryWatcher.h"
 #include <ranges>
 
+ShellTreeSortKey ShellTreeSortKey::Create(IShellFolder *parentFolder, PCITEMID_CHILD childPidl,
+	PCIDLIST_ABSOLUTE fullPidl)
+{
+	ShellTreeSortKey sortKey;
+	std::wstring parsingName;
+	GetDisplayName(parentFolder, childPidl, SHGDN_FORPARSING, parsingName);
+
+	if (PathIsRoot(parsingName.c_str()))
+	{
+		sortKey.group = Group::Drive;
+		sortKey.name = parsingName;
+		return sortKey;
+	}
+
+	wchar_t path[MAX_PATH];
+	sortKey.group = SHGetPathFromIDList(fullPidl, path) ? Group::FileSystem : Group::Virtual;
+	GetDisplayName(parentFolder, childPidl, SHGDN_INFOLDER, sortKey.name);
+	return sortKey;
+}
+
+ShellTreeSortKey ShellTreeSortKey::Create(PCIDLIST_ABSOLUTE fullPidl)
+{
+	wil::com_ptr_nothrow<IShellFolder> parentFolder;
+	PCITEMID_CHILD childPidl = nullptr;
+	HRESULT hr = SHBindToParent(fullPidl, IID_PPV_ARGS(&parentFolder), &childPidl);
+
+	if (FAILED(hr))
+	{
+		return {};
+	}
+
+	return Create(parentFolder.get(), childPidl, fullPidl);
+}
+
+int ShellTreeSortKey::Compare(const ShellTreeSortKey &other, bool useNaturalSortOrder) const
+{
+	if (group != other.group)
+	{
+		return group < other.group ? -1 : 1;
+	}
+
+	if (group == Group::Drive)
+	{
+		return lstrcmpi(name.c_str(), other.name.c_str());
+	}
+
+	return useNaturalSortOrder ? StrCmpLogicalW(name.c_str(), other.name.c_str())
+							   : StrCmpIW(name.c_str(), other.name.c_str());
+}
+
 ShellTreeNode::ShellTreeNode(ShellTreeNodeType type, PCIDLIST_ABSOLUTE pidl,
 	IShellItem2 *shellItem) :
 	m_type(type),
@@ -56,8 +106,36 @@ unique_pidl_absolute ShellTreeNode::GetFullPidl() const
 	return fullPidl;
 }
 
+HTREEITEM ShellTreeNode::GetTreeItem() const
+{
+	return m_treeItem;
+}
+
+void ShellTreeNode::SetTreeItem(HTREEITEM treeItem)
+{
+	m_treeItem = treeItem;
+}
+
+const ShellTreeSortKey &ShellTreeNode::GetSortKey() const
+{
+	if (!m_sortKey)
+	{
+		m_sortKey = ShellTreeSortKey::Create(GetFullPidl().get());
+	}
+
+	return *m_sortKey;
+}
+
+void ShellTreeNode::SetSortKey(ShellTreeSortKey sortKey)
+{
+	m_sortKey = std::move(sortKey);
+}
+
 void ShellTreeNode::UpdateItemDetails(PCIDLIST_ABSOLUTE simpleUpdatedPidl)
 {
+	// The name may have changed.
+	m_sortKey.reset();
+
 	UpdateShellItem(simpleUpdatedPidl);
 
 	PCIDLIST_ABSOLUTE finalPidl;
@@ -185,4 +263,52 @@ void ShellTreeNode::RemoveAllChildren()
 const ShellTreeNodes &ShellTreeNode::GetChildren() const
 {
 	return m_children;
+}
+
+ShellTreeNode *ShellTreeNode::FindChildContaining(PCIDLIST_ABSOLUTE pidl, bool &isExactMatch) const
+{
+	auto parentPidl = GetFullPidl();
+	PCUIDLIST_RELATIVE relativePidl = pidl;
+
+	for (PCUIDLIST_RELATIVE current = parentPidl.get(); !ILIsEmpty(current);
+		current = ILNext(current))
+	{
+		if (ILIsEmpty(relativePidl))
+		{
+			return nullptr;
+		}
+
+		relativePidl = ILNext(relativePidl);
+	}
+
+	if (ILIsEmpty(relativePidl))
+	{
+		return nullptr;
+	}
+
+	isExactMatch = ILIsEmpty(ILNext(relativePidl));
+
+	wil::com_ptr_nothrow<IShellFolder> folder;
+	HRESULT hr = SHBindToObject(nullptr, parentPidl.get(), nullptr, IID_PPV_ARGS(&folder));
+
+	if (FAILED(hr))
+	{
+		return nullptr;
+	}
+
+	// There can be thousands of children, so only the part of the pidl that's different for each of
+	// them is compared.
+	unique_pidl_child childPidl(ILCloneFirst(relativePidl));
+
+	for (const auto &child : m_children)
+	{
+		hr = folder->CompareIDs(SHCIDS_CANONICALONLY, childPidl.get(), child->m_childPidl.get());
+
+		if (SUCCEEDED(hr) && HRESULT_CODE(hr) == 0)
+		{
+			return child.get();
+		}
+	}
+
+	return nullptr;
 }
