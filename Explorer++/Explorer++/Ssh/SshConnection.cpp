@@ -6,6 +6,8 @@
 #include "SshConnection.h"
 #include <libssh2.h>
 #include <libssh2_sftp.h>
+#include <random>
+#include <format>
 #include <wil/resource.h>
 #include <ws2tcpip.h>
 #include <algorithm>
@@ -426,6 +428,8 @@ public:
 		}
 	}
 
+	// The content is written to another file, which only gets the name once all of it has arrived.
+	// A file that's replaced is therefore never left incomplete.
 	std::optional<FileError> Upload(const std::string &path, const ReadCallback &read,
 		bool replace) override
 	{
@@ -434,69 +438,91 @@ public:
 			return FileError::Failed;
 		}
 
-		if (!replace && std::holds_alternative<RemoteFile>(GetInfo(path)))
+		std::string destination = path;
+		auto info = GetInfo(path);
+		bool exists = std::holds_alternative<RemoteFile>(info);
+
+		if (!exists && std::get<FileError>(info) != FileError::NotFound)
+		{
+			return std::get<FileError>(info);
+		}
+
+		if (exists && !replace)
 		{
 			return FileError::AlreadyExists;
 		}
 
-		auto *file = OpenHandle(path, LIBSSH2_SFTP_OPENFILE,
-			LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT
-				| (replace ? LIBSSH2_FXF_TRUNC : LIBSSH2_FXF_EXCL),
-			LIBSSH2_SFTP_S_IRUSR | LIBSSH2_SFTP_S_IWUSR | LIBSSH2_SFTP_S_IRGRP
-				| LIBSSH2_SFTP_S_IROTH);
+		LIBSSH2_SFTP_ATTRIBUTES existing = {};
+
+		if (exists)
+		{
+			// The file a link points to is replaced, so that the link stays.
+			if (std::get<RemoteFile>(info).isLink)
+			{
+				auto target = GetRealPath(path);
+
+				if (!target)
+				{
+					return GetFileError();
+				}
+
+				destination = *target;
+			}
+
+			if (RunFiles(
+					[&]
+					{
+						return libssh2_sftp_stat_ex(m_sftp, destination.c_str(),
+							static_cast<unsigned int>(destination.size()), LIBSSH2_SFTP_STAT,
+							&existing);
+					})
+				!= 0)
+			{
+				return GetFileError();
+			}
+
+			if (LIBSSH2_SFTP_S_ISDIR(existing.permissions))
+			{
+				return FileError::AlreadyExists;
+			}
+		}
+
+		auto partialPath = destination.substr(0, destination.find_last_of('/') + 1)
+			+ GetPartialName();
+		long mode = (existing.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS)
+			? static_cast<long>(existing.permissions & 07777)
+			: LIBSSH2_SFTP_S_IRUSR | LIBSSH2_SFTP_S_IWUSR | LIBSSH2_SFTP_S_IRGRP
+				| LIBSSH2_SFTP_S_IROTH;
+		auto *file = OpenHandle(partialPath, LIBSSH2_SFTP_OPENFILE,
+			LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL, mode);
 
 		if (!file)
 		{
 			return GetFileError();
 		}
 
-		std::optional<FileError> error;
-		std::vector<char> buffer(128 * 1024);
+		auto error = WriteContent(file, read);
 
-		while (!error)
+		if (!error && exists)
 		{
-			auto size = read(buffer.data(), buffer.size());
-
-			if (!size)
-			{
-				error = FileError::Cancelled;
-				break;
-			}
-
-			if (*size == 0)
-			{
-				break;
-			}
-
-			for (size_t offset = 0; offset < *size;)
-			{
-				ssize_t written = RunFiles(
-					[&]
-					{
-						return libssh2_sftp_write(file, buffer.data() + offset, *size - offset);
-					});
-
-				if (written < 0)
-				{
-					error = GetFileError();
-					break;
-				}
-
-				offset += written;
-
-				// The shell stays usable during a long upload.
-				if (m_stopToken.stop_requested() || !ServiceShell())
-				{
-					error = FileError::Failed;
-					break;
-				}
-			}
+			CopyOwnership(file, existing);
 		}
 
 		// Data that couldn't be stored may only be reported when the file is closed.
 		if (RunFiles([file] { return libssh2_sftp_close(file); }) != 0 && !error)
 		{
 			error = FileError::Failed;
+		}
+
+		if (!error)
+		{
+			error = exists ? ReplaceFile(partialPath, destination)
+						   : Rename(partialPath, destination);
+		}
+
+		if (error)
+		{
+			DeleteSingleFile(partialPath);
 		}
 
 		return error;
@@ -1010,6 +1036,121 @@ private:
 		}
 
 		return m_sftp != nullptr;
+	}
+
+	std::optional<FileError> WriteContent(LIBSSH2_SFTP_HANDLE *file, const ReadCallback &read)
+	{
+		std::vector<char> buffer(128 * 1024);
+
+		while (true)
+		{
+			auto size = read(buffer.data(), buffer.size());
+
+			if (!size)
+			{
+				return FileError::Cancelled;
+			}
+
+			if (*size == 0)
+			{
+				return std::nullopt;
+			}
+
+			for (size_t offset = 0; offset < *size;)
+			{
+				ssize_t written = RunFiles(
+					[&]
+					{
+						return libssh2_sftp_write(file, buffer.data() + offset, *size - offset);
+					});
+
+				if (written < 0)
+				{
+					return GetFileError();
+				}
+
+				offset += written;
+
+				// The shell stays usable during a long upload.
+				if (m_stopToken.stop_requested() || !ServiceShell())
+				{
+					return FileError::Failed;
+				}
+			}
+		}
+	}
+
+	// Gives a new file the owner and permissions of the one it replaces, as far as the server
+	// allows that.
+	void CopyOwnership(LIBSSH2_SFTP_HANDLE *file, const LIBSSH2_SFTP_ATTRIBUTES &existing)
+	{
+		for (unsigned long flag : { LIBSSH2_SFTP_ATTR_UIDGID, LIBSSH2_SFTP_ATTR_PERMISSIONS })
+		{
+			if (existing.flags & flag)
+			{
+				auto attributes = existing;
+				attributes.flags = flag;
+				RunFiles([&] { return libssh2_sftp_fsetstat(file, &attributes); });
+			}
+		}
+	}
+
+	std::optional<FileError> ReplaceFile(const std::string &from, const std::string &to)
+	{
+		// Servers based on OpenSSH can replace a file in a single step.
+		if (RunFiles(
+				[&]
+				{
+					return libssh2_sftp_posix_rename_ex(m_sftp, from.c_str(), from.size(),
+						to.c_str(), to.size());
+				})
+			== 0)
+		{
+			return std::nullopt;
+		}
+
+		// Otherwise, the old file is moved out of the way and only deleted once the new one is in
+		// place.
+		auto backup = to.substr(0, to.find_last_of('/') + 1) + GetPartialName();
+
+		if (auto error = Rename(to, backup))
+		{
+			return error;
+		}
+
+		if (auto error = Rename(from, to))
+		{
+			Rename(backup, to);
+			return error;
+		}
+
+		DeleteSingleFile(backup);
+		return std::nullopt;
+	}
+
+	static std::string GetPartialName()
+	{
+		std::random_device random;
+		return std::format(".eppupload-{:08x}{:08x}.part", random(), random());
+	}
+
+	std::optional<std::string> GetRealPath(const std::string &path)
+	{
+		std::vector<char> buffer(4096);
+		int length = RunFiles(
+			[&]
+			{
+				return libssh2_sftp_symlink_ex(m_sftp, path.c_str(),
+					static_cast<unsigned int>(path.size()), buffer.data(),
+					static_cast<unsigned int>(buffer.size()), LIBSSH2_SFTP_REALPATH);
+			});
+
+		if (length <= 0)
+		{
+			return std::nullopt;
+		}
+
+		return std::string(buffer.data(), length);
 	}
 
 	template <class Function>

@@ -422,6 +422,30 @@ TEST_F(SshConnectionTest, FileOperations)
 			EXPECT_EQ(UploadItems(*files, { source }, "/", false, {}).skipped, 2u);
 			EXPECT_EQ(UploadItems(*files, { source }, "/", true, {}).done, 2u);
 
+			// An upload that doesn't finish leaves the file as it was, and nothing else behind.
+			auto count = std::get<RemoteListing>(files->List("/work")).files.size();
+			int reads = 0;
+			auto cancelAfterFirstBlock = [&reads](char *buffer, size_t) -> std::optional<size_t>
+			{
+				if (reads++ > 0)
+				{
+					return std::nullopt;
+				}
+
+				buffer[0] = 'x';
+				return 1;
+			};
+			EXPECT_EQ(files->Upload("/work/empty", cancelAfterFirstBlock, true),
+				FileError::Cancelled);
+			auto kept = files->GetInfo("/work/empty");
+			ASSERT_TRUE(std::holds_alternative<RemoteFile>(kept));
+			EXPECT_EQ(std::get<RemoteFile>(kept).size, 0u);
+			reads = 0;
+			EXPECT_EQ(files->Upload("/work/never", cancelAfterFirstBlock, false),
+				FileError::Cancelled);
+			EXPECT_TRUE(std::holds_alternative<FileError>(files->GetInfo("/work/never")));
+			EXPECT_EQ(std::get<RemoteListing>(files->List("/work")).files.size(), count);
+
 			EXPECT_EQ(files->MakeFolder("/work/new"), std::nullopt);
 			EXPECT_TRUE(files->MakeFolder("/work/new").has_value());
 			EXPECT_EQ(files->Rename("/work/new", "/work/renamed"), std::nullopt);
