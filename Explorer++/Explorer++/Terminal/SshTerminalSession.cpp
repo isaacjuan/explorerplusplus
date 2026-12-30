@@ -5,21 +5,32 @@
 #include "stdafx.h"
 #include "SshTerminalSession.h"
 #include "Ssh/SshConnection.h"
+#include "TerminalShell.h"
 #include <thread>
 
 SshTerminalSession::SshTerminalSession(std::unique_ptr<Ssh::Connection> connection,
-	TerminalSize size, const Callbacks &callbacks) :
+	TerminalSize size, const Callbacks &callbacks, const std::wstring &markerId) :
 	m_input(std::make_shared<Ssh::ShellInput>())
 {
 	m_input->Resize(size.columns, size.rows);
 
 	// Closing the connection can take a moment, so the thread isn't waited for.
 	std::thread(
-		[input = m_input, callbacks, connection = std::move(connection)]
+		[input = m_input, callbacks, markerId, connection = std::move(connection)]
 		{
 			std::wstring message;
+			auto getSetup = [&markerId](
+								const std::string &loginShell) -> std::optional<Ssh::ShellSetup>
+			{
+				if (auto setup = TerminalShellHelper::BuildRemoteShellSetup(loginShell, markerId))
+				{
+					return Ssh::ShellSetup{ setup->first, setup->second };
+				}
 
-			switch (connection->RunShell(*input, callbacks.onOutput))
+				return std::nullopt;
+			};
+
+			switch (connection->RunShell(*input, callbacks.onOutput, getSetup))
 			{
 			case Ssh::ShellEnd::NotStarted:
 				message = L"The server didn't start a shell.";
@@ -41,6 +52,11 @@ SshTerminalSession::SshTerminalSession(std::unique_ptr<Ssh::Connection> connecti
 SshTerminalSession::~SshTerminalSession()
 {
 	m_input->Stop();
+}
+
+std::shared_ptr<Ssh::ShellInput> SshTerminalSession::GetConnection() const
+{
+	return m_input;
 }
 
 void SshTerminalSession::Write(const std::string &data)

@@ -8,7 +8,9 @@
 #include <gtest/gtest.h>
 #include <wil/resource.h>
 #include <cstdlib>
+#include <algorithm>
 #include <condition_variable>
+#include <future>
 #include <mutex>
 #include <thread>
 
@@ -248,6 +250,122 @@ TEST_F(SshConnectionTest, Shell)
 		EXPECT_LT(std::chrono::steady_clock::now() - start, 2s);
 		EXPECT_EQ(end, ShellEnd::Closed);
 	}
+}
+
+// Needs the same server as above, with the files "docs/notes.txt" (containing "hello\n") and
+// "big.bin" (8 MB, every byte "b") in the home directory.
+TEST_F(SshConnectionTest, Files)
+{
+	size_t length = 0;
+	char port[16] = {};
+	char password[128] = {};
+
+	if (getenv_s(&length, port, "EXPLORERPP_TEST_SHELL_PORT") != 0 || length == 0
+		|| getenv_s(&length, password, "EXPLORERPP_TEST_SHELL_PASSWORD") != 0 || length == 0)
+	{
+		GTEST_SKIP() << "No test server.";
+	}
+
+	auto request = MakeRequest(static_cast<uint16_t>(std::atoi(port)));
+	request.user = "tester";
+	request.password = Secret(password);
+	auto failure = Fail(request);
+	ASSERT_TRUE(failure.serverKey.has_value());
+	ASSERT_TRUE(m_store.Add(request.host, request.port, failure.serverKey->key));
+	auto result = Connection::Open(request, m_store, {});
+	ASSERT_TRUE(std::holds_alternative<std::unique_ptr<Connection>>(result));
+	auto connection = std::move(std::get<std::unique_ptr<Connection>>(result));
+
+	ShellInput input;
+	ShellOutput output;
+	std::jthread shell(
+		[&] { connection->RunShell(input, [&](auto data) { output.Add(data); }); });
+	EXPECT_TRUE(output.WaitFor("ready$ "));
+
+	// Runs a task on the thread of the connection and waits for it.
+	auto run = [&input](std::function<void(RemoteFiles &)> task)
+	{
+		std::promise<bool> done;
+		auto future = done.get_future();
+		input.Post(
+			[&](RemoteFiles *files)
+			{
+				if (files)
+				{
+					task(*files);
+				}
+
+				done.set_value(files != nullptr);
+			});
+		return future.wait_for(30s) == std::future_status::ready && future.get();
+	};
+
+	EXPECT_TRUE(run(
+		[](RemoteFiles &files)
+		{
+			auto home = files.List("");
+			ASSERT_TRUE(std::holds_alternative<RemoteListing>(home));
+			const auto &listing = std::get<RemoteListing>(home);
+			EXPECT_EQ(listing.path, "/");
+			ASSERT_EQ(listing.files.size(), 2u);
+
+			for (const auto &file : listing.files)
+			{
+				EXPECT_EQ(file.isDirectory, file.name == "docs") << file.name;
+				EXPECT_GT(file.modified, 0);
+			}
+
+			auto docs = files.List("/docs");
+			ASSERT_TRUE(std::holds_alternative<RemoteListing>(docs));
+			ASSERT_EQ(std::get<RemoteListing>(docs).files.size(), 1u);
+			EXPECT_EQ(std::get<RemoteListing>(docs).files[0].name, "notes.txt");
+			EXPECT_EQ(std::get<RemoteListing>(docs).files[0].size, 6u);
+
+			auto missing = files.List("/nothing");
+			ASSERT_TRUE(std::holds_alternative<FileError>(missing));
+			EXPECT_EQ(std::get<FileError>(missing), FileError::NotFound);
+
+			std::string content;
+			EXPECT_EQ(files.Download("/docs/notes.txt",
+						  [&](const char *data, size_t size)
+						  {
+							  content.append(data, size);
+							  return true;
+						  }),
+				std::nullopt);
+			EXPECT_EQ(content, "hello\n");
+			EXPECT_EQ(files.Download("/nothing", [](const char *, size_t) { return true; }),
+				FileError::NotFound);
+		}));
+
+	// The shell keeps working during a download.
+	input.Write("flood\r");
+	EXPECT_TRUE(run(
+		[&](RemoteFiles &files)
+		{
+			size_t total = 0;
+			bool allCorrect = true;
+			EXPECT_EQ(files.Download("/big.bin",
+						  [&](const char *data, size_t size)
+						  {
+							  total += size;
+							  allCorrect = allCorrect
+								  && std::all_of(data, data + size, [](char c) { return c == 'b'; });
+							  return true;
+						  }),
+				std::nullopt);
+			EXPECT_EQ(total, 8u * 1024 * 1024);
+			EXPECT_TRUE(allCorrect);
+			EXPECT_EQ(files.Download("/big.bin", [](const char *, size_t) { return false; }),
+				FileError::Cancelled);
+		}));
+	EXPECT_TRUE(output.WaitFor("flood done"));
+
+	input.Write("exit\r");
+	shell.join();
+
+	// The connection has ended.
+	EXPECT_FALSE(run([](RemoteFiles &) {}));
 }
 
 // Uses a real SSH server, which has to be started separately and listen on 127.0.0.1. Nothing can be

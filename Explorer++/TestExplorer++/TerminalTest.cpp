@@ -284,3 +284,51 @@ TEST_P(PseudoConsoleSessionTest, ChangeDirectoryAndExit)
 
 INSTANTIATE_TEST_SUITE_P(Shells, PseudoConsoleSessionTest,
 	Values(TerminalShell::PowerShell, TerminalShell::CommandPrompt));
+
+TEST(RemoteTerminalTest, ChangeDirectory)
+{
+	using TerminalShellHelper::BuildChangeDirectoryInput;
+	EXPECT_EQ(BuildChangeDirectoryInput(TerminalShell::Ssh, L"/home/it's $(x) `y` !", false),
+		L" cd -- '/home/it'\\''s $(x) `y` !'\r");
+
+	for (const auto *path : { L"", L"relative", L"C:\\Windows", L"/a\nb", L"/a\u001b", L"/a\uFFFD" })
+	{
+		EXPECT_EQ(BuildChangeDirectoryInput(TerminalShell::Ssh, path, false), std::nullopt);
+	}
+}
+
+TEST(RemoteTerminalTest, ShellSetup)
+{
+	auto id = TerminalShellHelper::CreateMarkerId();
+
+	for (const char *shell : { "/bin/bash", "/usr/bin/zsh" })
+	{
+		auto setup = TerminalShellHelper::BuildRemoteShellSetup(shell, id);
+		ASSERT_TRUE(setup.has_value());
+
+		// The echo of the command mustn't be mistaken for what it writes.
+		EXPECT_EQ(setup->first.find(setup->second), std::string::npos);
+		EXPECT_TRUE(setup->first.ends_with('\r'));
+	}
+
+	for (const char *shell : { "", "bash", "/bin/fish", "/bin/sh", "$SHELL", "\"$SHELL\"" })
+	{
+		EXPECT_EQ(TerminalShellHelper::BuildRemoteShellSetup(shell, id), std::nullopt);
+	}
+}
+
+TEST(RemoteTerminalTest, CaseSensitiveSync)
+{
+	TerminalDirectorySync sync(true);
+	sync.OnPrompt(L"/home/a");
+	EXPECT_EQ(sync.OnFolderChanged(L"/home/A"), L"/home/A");
+	EXPECT_EQ(sync.OnPrompt(L"/home/A").openFolder, std::nullopt);
+	sync.OnUserInput();
+	EXPECT_EQ(sync.OnPrompt(L"/tmp").openFolder, L"/tmp");
+
+	// Going back to the folder that was open before is also reported.
+	sync.SetFolder(L"/tmp");
+	sync.OnUserInput();
+	EXPECT_EQ(sync.OnPrompt(L"/home/A").openFolder, L"/home/A");
+}
+

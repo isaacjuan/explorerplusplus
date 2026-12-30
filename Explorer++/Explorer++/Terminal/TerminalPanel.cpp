@@ -258,6 +258,11 @@ void TerminalPanel::OnShellSelected(TerminalShell shell)
 	{
 		terminal->control->Focus();
 	}
+
+	if (shell == TerminalShell::Ssh && m_remoteObservers.onSelected)
+	{
+		m_remoteObservers.onSelected();
+	}
 }
 
 void TerminalPanel::OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connection,
@@ -265,6 +270,7 @@ void TerminalPanel::OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connecti
 {
 	m_terminals.erase(TerminalShell::Ssh);
 	m_remoteConnection = std::move(connection);
+	m_remoteName = name;
 	m_shell = TerminalShell::Ssh;
 	m_view->SetRemoteShell(name);
 	m_view->SelectShell(m_shell);
@@ -282,6 +288,26 @@ void TerminalPanel::OpenRemoteTerminal(std::unique_ptr<Ssh::Connection> connecti
 	if (auto *terminal = GetActiveTerminal())
 	{
 		terminal->control->Focus();
+	}
+}
+
+void TerminalPanel::SetRemoteObservers(RemoteObservers observers)
+{
+	m_remoteObservers = std::move(observers);
+}
+
+void TerminalPanel::OnRemoteFolderChanged(const std::wstring &folder)
+{
+	auto itr = m_terminals.find(TerminalShell::Ssh);
+
+	if (itr == m_terminals.end() || !itr->second->session)
+	{
+		return;
+	}
+
+	if (auto directory = itr->second->sync.OnFolderChanged(folder))
+	{
+		ChangeDirectory(itr->second.get(), *directory);
 	}
 }
 
@@ -399,7 +425,7 @@ void TerminalPanel::StartShell(Terminal *terminal)
 
 	auto markerId = TerminalShellHelper::CreateMarkerId();
 	terminal->filter.emplace(markerId);
-	terminal->sync = {};
+	terminal->sync = TerminalDirectorySync(terminal->shell == TerminalShell::Ssh);
 	terminal->canUseKey = false;
 	terminal->output = std::make_shared<OutputBuffer>();
 
@@ -434,8 +460,15 @@ void TerminalPanel::StartShell(Terminal *terminal)
 
 	if (terminal->shell == TerminalShell::Ssh)
 	{
-		terminal->session = std::make_unique<SshTerminalSession>(std::move(m_remoteConnection),
-			terminal->size, callbacks);
+		auto session = std::make_unique<SshTerminalSession>(std::move(m_remoteConnection),
+			terminal->size, callbacks, markerId);
+		auto connection = session->GetConnection();
+		terminal->session = std::move(session);
+
+		if (m_remoteObservers.onStarted)
+		{
+			m_remoteObservers.onStarted(std::move(connection), m_remoteName);
+		}
 		return;
 	}
 
@@ -463,6 +496,11 @@ void TerminalPanel::StartShell(Terminal *terminal)
 void TerminalPanel::OnShellExited(Terminal *terminal, const std::wstring &message)
 {
 	terminal->CloseSession();
+
+	if (terminal->shell == TerminalShell::Ssh && m_remoteObservers.onClosed)
+	{
+		m_remoteObservers.onClosed();
+	}
 
 	// Programs can leave the terminal in a different mode, so that's reset first. Leaving the alternate
 	// screen moves the cursor to the position that was saved last, which is why it's saved here.
@@ -508,12 +546,6 @@ void TerminalPanel::OnOutputAvailable(TerminalShell shell)
 
 	for (const auto &prompt : result.prompts)
 	{
-		// A server can't change which folder is open.
-		if (shell == TerminalShell::Ssh)
-		{
-			break;
-		}
-
 		terminal->canUseKey = prompt.canUseKey;
 		auto action = terminal->sync.OnPrompt(prompt.directory);
 
@@ -522,7 +554,18 @@ void TerminalPanel::OnOutputAvailable(TerminalShell shell)
 			ChangeDirectory(terminal, *action.changeShellDirectory);
 		}
 
-		if (action.openFolder && shell == m_shell && IsVisible())
+		if (action.openFolder && shell == TerminalShell::Ssh)
+		{
+			// A server can only change which of its own folders is shown, never a folder of this
+			// computer.
+			terminal->sync.SetFolder(*action.openFolder);
+
+			if (m_remoteObservers.onDirectoryChanged)
+			{
+				m_remoteObservers.onDirectoryChanged(*action.openFolder);
+			}
+		}
+		else if (action.openFolder && shell == m_shell && IsVisible())
 		{
 			// This can close or replace the current tab, but not this window.
 			m_browser->OpenItem(*action.openFolder, OpenFolderDisposition::CurrentTab);

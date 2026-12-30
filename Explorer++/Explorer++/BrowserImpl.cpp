@@ -40,6 +40,7 @@
 #include "Git/GitColumn.h"
 #include "Git/GitMonitor.h"
 #include "Git/GitPanel.h"
+#include "Ssh/RemoteFilePanel.h"
 #include "Ssh/SshConnection.h"
 #include "Terminal/TerminalPanel.h"
 #include "WindowStorage.h"
@@ -96,6 +97,19 @@ void BrowserImpl::Initialize(const WindowStorageData &storageData,
 
 	m_terminalPanel =
 		std::make_unique<TerminalPanel>(m_view.GetTerminalPanelView(), this, m_appServices);
+	m_remoteFilePanel = std::make_unique<Ssh::RemoteFilePanel>(m_view.GetRemoteFilePanelView(),
+		this, m_appServices);
+	m_terminalPanel->SetRemoteObservers({
+		.onStarted =
+			[this](std::shared_ptr<Ssh::ShellInput> connection, const std::wstring &name)
+		{ m_remoteFilePanel->SetConnection(std::move(connection), name); },
+		.onSelected = [this] { m_remoteFilePanel->Show(); },
+		.onClosed = [this] { m_remoteFilePanel->OnConnectionClosed(); },
+		.onDirectoryChanged =
+			[this](const std::wstring &directory) { m_remoteFilePanel->OpenFolder(directory); },
+	});
+	m_remoteFilePanel->SetFolderObserver(
+		[this](const std::wstring &folder) { m_terminalPanel->OnRemoteFolderChanged(folder); });
 
 	m_gitMonitor = std::make_unique<GitMonitor>(this, m_appServices);
 	m_gitColumn = std::make_unique<GitColumn>(this, m_gitMonitor.get());

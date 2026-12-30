@@ -8,6 +8,7 @@
 #include <boost/core/noncopyable.hpp>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -16,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 #include <wil/resource.h>
 
 namespace Ssh
@@ -90,7 +92,74 @@ struct ConnectFailure
 	std::optional<ServerKey> serverKey;
 };
 
-// What the user sends to a shell. This can be used from any thread.
+struct RemoteFile
+{
+	// The bytes the server uses, normally UTF-8.
+	std::string name;
+
+	// Also set for a link to a directory.
+	bool isDirectory = false;
+
+	bool isLink = false;
+	uint64_t size = 0;
+
+	// Seconds since 1970, 0 if unknown.
+	int64_t modified = 0;
+
+	uint32_t permissions = 0;
+};
+
+struct RemoteListing
+{
+	// The absolute path of the directory.
+	std::string path;
+
+	std::vector<RemoteFile> files;
+
+	// Set if the directory has more files than are returned.
+	bool truncated = false;
+};
+
+enum class FileError
+{
+	NotFound,
+	AccessDenied,
+	Failed,
+	Cancelled
+};
+
+// The files of a server. This can only be used by the thread of the connection.
+class RemoteFiles
+{
+public:
+	// The data is returned in blocks. Returning false ends the download.
+	using DataCallback = std::function<bool(const char *data, size_t size)>;
+
+	virtual ~RemoteFiles() = default;
+
+	// An empty path lists the home directory of the user.
+	virtual std::variant<RemoteListing, FileError> List(const std::string &path) = 0;
+
+	virtual std::optional<FileError> Download(const std::string &path,
+		const DataCallback &onData) = 0;
+};
+
+// Something to do with the files of a server. It's called with null if the connection is closed.
+using FileTask = std::function<void(RemoteFiles *files)>;
+
+// What the user sends to a connection that's running. This can be used from any thread.
+// A command that's typed into a new shell, so that it reports its directory.
+struct ShellSetup
+{
+	std::string command;
+
+	// What the shell writes once the command has run. The echo of the command isn't shown.
+	std::string marker;
+};
+
+// Given the login shell of the user (e.g. "/bin/bash"), returns how to set it up, if that's possible.
+using ShellSetupProvider = std::function<std::optional<ShellSetup>(const std::string &loginShell)>;
+
 class ShellInput : private boost::noncopyable
 {
 public:
@@ -111,6 +180,14 @@ public:
 	void Write(std::string_view data);
 	void Resize(int columns, int rows);
 
+	// Runs a task on the thread of the connection, between the handling of the shell.
+	void Post(FileTask task);
+
+	std::optional<FileTask> TakeTask();
+
+	// Called when the connection no longer runs. Tasks that are waiting are called with null.
+	void Close();
+
 	// Ends the shell.
 	void Stop();
 
@@ -125,6 +202,8 @@ public:
 private:
 	std::mutex m_mutex;
 	Content m_content;
+	std::deque<FileTask> m_tasks;
+	bool m_closed = false;
 	std::stop_source m_stopSource;
 	wil::unique_event_failfast m_event;
 };
@@ -154,7 +233,8 @@ public:
 	// Runs a shell on the server until it ends or the input is stopped. The output is passed on from
 	// the thread that calls this.
 	ShellEnd RunShell(ShellInput &input,
-		const std::function<void(std::string_view data)> &onOutput);
+		const std::function<void(std::string_view data)> &onOutput,
+		const ShellSetupProvider &getSetup = {});
 
 private:
 	class Impl;

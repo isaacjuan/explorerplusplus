@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "TerminalShell.h"
 #include "TerminalError.h"
+#include "../../Helper/StringHelper.h"
 #include <wil/resource.h>
 #include <wil/stl.h>
 #include <wil/win32_helpers.h>
@@ -241,13 +242,64 @@ std::vector<Command> BuildCommands(TerminalShell shell, const std::wstring &mark
 	return commands;
 }
 
+std::optional<std::pair<std::string, std::string>> BuildRemoteShellSetup(
+	const std::string &loginShell, const std::wstring &markerId)
+{
+	auto name = loginShell.substr(loginShell.find_last_of('/') + 1);
+
+	if (!loginShell.starts_with('/') || (name != "bash" && name != "zsh")
+		|| !IsValidMarkerId(markerId))
+	{
+		return std::nullopt;
+	}
+
+	// A valid ID only has characters that are the same in every encoding.
+	auto id = WideToUtf8(markerId);
+
+	// The space at the start keeps the command out of the history of most shells.
+	std::string command = " __epp_prompt() { local s=$?; printf '\\033]9009;" + id
+		+ ";0;%s\\007' \"$PWD\"; return $s; }; ";
+
+	if (name == "bash")
+	{
+		command += "PROMPT_COMMAND=\"__epp_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}\"\r";
+	}
+	else
+	{
+		command += "precmd_functions=(__epp_prompt $precmd_functions)\r";
+	}
+
+	return std::pair{ command, "\x1b]9009;" + id + ";" };
+}
+
 std::optional<std::wstring> BuildChangeDirectoryInput(TerminalShell shell, const std::wstring &path,
 	bool canUseKey)
 {
 	auto isUnsafe = [](wchar_t c) { return c < 0x20 || c == '"' || (c >= 0x7f && c <= 0x9f); };
 
-	// Folders of this computer don't exist on a server.
-	if (shell == TerminalShell::Ssh || path.empty() || std::ranges::any_of(path, isUnsafe))
+	// The path is one of the server. Within single quotes, the shell takes every other character as
+	// it is. The replacement character means the name couldn't be read, so it's not the real one.
+	if (shell == TerminalShell::Ssh)
+	{
+		auto isUnsafeOnServer = [](wchar_t c)
+		{ return c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0xfffd; };
+
+		if (!path.starts_with(L'/') || std::ranges::any_of(path, isUnsafeOnServer))
+		{
+			return std::nullopt;
+		}
+
+		std::wstring quoted;
+
+		for (wchar_t c : path)
+		{
+			quoted += c == '\'' ? std::wstring(L"'\\''") : std::wstring(1, c);
+		}
+
+		return L" cd -- '" + quoted + L"'\r";
+	}
+
+	if (path.empty() || std::ranges::any_of(path, isUnsafe))
 	{
 		return std::nullopt;
 	}

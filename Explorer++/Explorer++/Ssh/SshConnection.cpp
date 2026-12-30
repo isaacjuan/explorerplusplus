@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "SshConnection.h"
 #include <libssh2.h>
+#include <libssh2_sftp.h>
 #include <wil/resource.h>
 #include <ws2tcpip.h>
 #include <algorithm>
@@ -80,6 +81,52 @@ void ShellInput::Stop()
 {
 	m_stopSource.request_stop();
 	m_event.SetEvent();
+}
+
+void ShellInput::Post(FileTask task)
+{
+	{
+		std::scoped_lock lock(m_mutex);
+
+		if (!m_closed)
+		{
+			m_tasks.push_back(std::move(task));
+			m_event.SetEvent();
+			return;
+		}
+	}
+
+	task(nullptr);
+}
+
+std::optional<FileTask> ShellInput::TakeTask()
+{
+	std::scoped_lock lock(m_mutex);
+
+	if (m_tasks.empty())
+	{
+		return std::nullopt;
+	}
+
+	auto task = std::move(m_tasks.front());
+	m_tasks.pop_front();
+	return task;
+}
+
+void ShellInput::Close()
+{
+	std::deque<FileTask> tasks;
+
+	{
+		std::scoped_lock lock(m_mutex);
+		m_closed = true;
+		tasks.swap(m_tasks);
+	}
+
+	for (const auto &task : tasks)
+	{
+		task(nullptr);
+	}
 }
 
 ShellInput::Content ShellInput::Take()
@@ -226,7 +273,7 @@ LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(AnswerPrompt)
 
 }
 
-class Connection::Impl
+class Connection::Impl : public RemoteFiles
 {
 public:
 	Impl(std::chrono::milliseconds timeout, std::stop_token stopToken) :
@@ -261,6 +308,123 @@ public:
 		}
 	}
 
+	std::variant<RemoteListing, FileError> List(const std::string &path) override
+	{
+		if (!StartSftp())
+		{
+			return FileError::Failed;
+		}
+
+		RemoteListing listing;
+		std::vector<char> buffer(4096);
+		const std::string requestedPath = path.empty() ? "." : path;
+		int length = RunFiles(
+			[&]
+			{
+				return libssh2_sftp_symlink_ex(m_sftp, requestedPath.c_str(),
+					static_cast<unsigned int>(requestedPath.size()), buffer.data(),
+					static_cast<unsigned int>(buffer.size()), LIBSSH2_SFTP_REALPATH);
+			});
+
+		if (length <= 0)
+		{
+			return GetFileError();
+		}
+
+		listing.path.assign(buffer.data(), length);
+		auto *directory = OpenHandle(listing.path, LIBSSH2_SFTP_OPENDIR, 0);
+
+		if (!directory)
+		{
+			return GetFileError();
+		}
+
+		auto closeDirectory = wil::scope_exit(
+			[this, directory] { RunFiles([directory] { return libssh2_sftp_close(directory); }); });
+
+		while (true)
+		{
+			LIBSSH2_SFTP_ATTRIBUTES attributes = {};
+			int nameLength = RunFiles(
+				[&]
+				{
+					return libssh2_sftp_readdir(directory, buffer.data(), buffer.size(),
+						&attributes);
+				});
+
+			if (nameLength == 0)
+			{
+				return listing;
+			}
+
+			if (nameLength < 0)
+			{
+				return GetFileError();
+			}
+
+			std::string name(buffer.data(), nameLength);
+
+			if (name == "." || name == "..")
+			{
+				continue;
+			}
+
+			if (listing.files.size() == MAX_FILES)
+			{
+				listing.truncated = true;
+				return listing;
+			}
+
+			listing.files.push_back(MakeFile(listing.path, std::move(name), attributes));
+		}
+	}
+
+	std::optional<FileError> Download(const std::string &path, const DataCallback &onData) override
+	{
+		if (!StartSftp())
+		{
+			return FileError::Failed;
+		}
+
+		auto *file = OpenHandle(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
+
+		if (!file)
+		{
+			return GetFileError();
+		}
+
+		auto closeFile = wil::scope_exit(
+			[this, file] { RunFiles([file] { return libssh2_sftp_close(file); }); });
+		std::vector<char> buffer(256 * 1024);
+
+		while (true)
+		{
+			ssize_t read = RunFiles(
+				[&] { return libssh2_sftp_read(file, buffer.data(), buffer.size()); });
+
+			if (read == 0)
+			{
+				return std::nullopt;
+			}
+
+			if (read < 0)
+			{
+				return GetFileError();
+			}
+
+			if (!onData(buffer.data(), static_cast<size_t>(read)))
+			{
+				return FileError::Cancelled;
+			}
+
+			// The shell stays usable during a long download.
+			if (m_stopToken.stop_requested() || !ServiceShell())
+			{
+				return FileError::Failed;
+			}
+		}
+	}
+
 	std::optional<ConnectFailure> Open(const ConnectRequest &request,
 		const HostKeyStore &hostKeyStore)
 	{
@@ -287,11 +451,19 @@ public:
 		return std::nullopt;
 	}
 
-	ShellEnd RunShell(ShellInput &input, const std::function<void(std::string_view data)> &onOutput)
+	ShellEnd RunShell(ShellInput &input, const std::function<void(std::string_view data)> &onOutput,
+		const ShellSetupProvider &getSetup)
 	{
 		// The same limit as for signing in applies to starting the shell.
 		m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
 		m_stopToken = input.GetStopToken();
+		auto closeInput = wil::scope_exit([&input] { input.Close(); });
+
+		if (getSetup)
+		{
+			m_setup = getSetup(GetLoginShell());
+			m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+		}
 
 		LIBSSH2_CHANNEL *channel = nullptr;
 
@@ -315,7 +487,15 @@ public:
 				// Closing must not take long, even if the server doesn't answer.
 				m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
 				m_stopToken = {};
+
+				if (m_sftp)
+				{
+					Run([this] { return libssh2_sftp_shutdown(m_sftp); });
+					m_sftp = nullptr;
+				}
+
 				Run([channel] { return libssh2_channel_free(channel); });
+				m_channel = nullptr;
 			});
 
 		auto size = input.Take().size.value_or(ShellInput::Size());
@@ -342,7 +522,10 @@ public:
 		}
 
 		m_deadline = (std::chrono::steady_clock::time_point::max)();
-		return PumpShell(channel, input, onOutput);
+		m_channel = channel;
+		m_input = &input;
+		m_onOutput = &onOutput;
+		return Pump();
 	}
 
 private:
@@ -363,99 +546,39 @@ private:
 		return result;
 	}
 
-	ShellEnd PumpShell(LIBSSH2_CHANNEL *channel, ShellInput &input,
-		const std::function<void(std::string_view data)> &onOutput)
+	ShellEnd Pump()
 	{
 		// A connection that's idle is kept open, and it's noticed when it has been lost.
 		libssh2_keepalive_config(m_session, 1, 30);
 
-		wil::unique_event_failfast socketEvent;
-		socketEvent.create(wil::EventOptions::ManualReset);
+		m_socketEvent.create(wil::EventOptions::ManualReset);
 
-		if (WSAEventSelect(m_socket.get(), socketEvent.get(), FD_READ | FD_WRITE | FD_CLOSE) != 0)
+		if (WSAEventSelect(m_socket.get(), m_socketEvent.get(), FD_READ | FD_WRITE | FD_CLOSE) != 0)
 		{
 			return ShellEnd::ConnectionLost;
 		}
 
-		std::string pendingData;
-		std::optional<ShellInput::Size> pendingSize;
-		std::vector<char> buffer(16 * 1024);
-
 		while (!m_stopToken.stop_requested())
 		{
-			bool progressed = false;
-			auto content = input.Take();
-			pendingData += content.data;
+			m_progressed = false;
 
-			if (content.size)
+			if (!ServiceShell())
 			{
-				pendingSize = content.size;
+				return ShellEnd::ConnectionLost;
 			}
 
-			if (pendingSize)
-			{
-				int result = Complete(
-					[&]
-					{
-						return libssh2_channel_request_pty_size_ex(channel, pendingSize->columns,
-							pendingSize->rows, 0, 0);
-					});
-
-				if (result != LIBSSH2_ERROR_EAGAIN)
-				{
-					pendingSize.reset();
-				}
-			}
-
-			if (!pendingData.empty())
-			{
-				// Nothing is written while the window of the server is full, so that its output is
-				// still read.
-				ssize_t written = Complete(
-					[&]
-					{
-						return libssh2_channel_write(channel, pendingData.data(),
-							(std::min)(pendingData.size(), buffer.size()));
-					});
-
-				if (written > 0)
-				{
-					pendingData.erase(0, written);
-					progressed = true;
-				}
-				else if (written < 0 && written != LIBSSH2_ERROR_EAGAIN)
-				{
-					return ShellEnd::ConnectionLost;
-				}
-			}
-
-			// Input is still handled while the server writes a lot of text.
-			for (int i = 0; i < 16; i++)
-			{
-				ssize_t read = Complete(
-					[&] { return libssh2_channel_read(channel, buffer.data(), buffer.size()); });
-
-				if (read > 0)
-				{
-					onOutput({ buffer.data(), static_cast<size_t>(read) });
-					progressed = true;
-					continue;
-				}
-
-				if (read < 0 && read != LIBSSH2_ERROR_EAGAIN)
-				{
-					return ShellEnd::ConnectionLost;
-				}
-
-				break;
-			}
-
-			if (libssh2_channel_eof(channel))
+			if (libssh2_channel_eof(m_channel))
 			{
 				return ShellEnd::Closed;
 			}
 
-			if (progressed)
+			if (auto task = m_input->TakeTask())
+			{
+				(*task)(this);
+				continue;
+			}
+
+			if (m_progressed)
 			{
 				continue;
 			}
@@ -469,15 +592,354 @@ private:
 				return ShellEnd::ConnectionLost;
 			}
 
-			HANDLE events[] = { socketEvent.get(), input.GetEvent() };
-			WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE,
-				(std::max)(secondsToKeepAlive, 1) * 1000);
+			UpdateSetup();
 
-			// Reset before reading, so that data that arrives from now on signals it again.
-			socketEvent.ResetEvent();
+			// While the shell is being set up, time matters.
+			WaitForActivity(m_setup ? 100 : (std::max)(secondsToKeepAlive, 1) * 1000);
 		}
 
 		return ShellEnd::Closed;
+	}
+
+	void WaitForActivity(DWORD milliseconds)
+	{
+		HANDLE events[] = { m_socketEvent.get(), m_input->GetEvent() };
+		WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, milliseconds);
+
+		// Reset before reading, so that data that arrives from now on signals it again.
+		m_socketEvent.ResetEvent();
+	}
+
+	// Sends what the user typed and passes on what the server wrote. Returns false if the
+	// connection is lost.
+	bool ServiceShell()
+	{
+		auto content = m_input->Take();
+
+		// The command isn't typed into something the user is already typing.
+		if (!content.data.empty() && !m_setupSent)
+		{
+			m_setup.reset();
+		}
+
+		m_pendingData += content.data;
+
+		if (content.size)
+		{
+			m_pendingSize = content.size;
+		}
+
+		if (m_pendingSize)
+		{
+			int result = Complete(
+				[&]
+				{
+					return libssh2_channel_request_pty_size_ex(m_channel, m_pendingSize->columns,
+						m_pendingSize->rows, 0, 0);
+				});
+
+			if (result != LIBSSH2_ERROR_EAGAIN)
+			{
+				m_pendingSize.reset();
+			}
+		}
+
+		if (!m_pendingData.empty())
+		{
+			// Nothing is written while the window of the server is full, so that its output is
+			// still read.
+			ssize_t written = Complete(
+				[&]
+				{
+					return libssh2_channel_write(m_channel, m_pendingData.data(),
+						(std::min)(m_pendingData.size(), m_shellBuffer.size()));
+				});
+
+			if (written > 0)
+			{
+				m_pendingData.erase(0, written);
+				m_progressed = true;
+			}
+			else if (written < 0 && written != LIBSSH2_ERROR_EAGAIN)
+			{
+				return false;
+			}
+		}
+
+		// Input is still handled while the server writes a lot of text.
+		for (int i = 0; i < 16; i++)
+		{
+			ssize_t read = Complete(
+				[&]
+				{
+					return libssh2_channel_read(m_channel, m_shellBuffer.data(),
+						m_shellBuffer.size());
+				});
+
+			if (read > 0)
+			{
+				OnShellData({ m_shellBuffer.data(), static_cast<size_t>(read) });
+				m_progressed = true;
+				continue;
+			}
+
+			return read >= 0 || read == LIBSSH2_ERROR_EAGAIN;
+		}
+
+		return true;
+	}
+
+	// Returns what the login shell of the user is, or an empty string if that's not known.
+	std::string GetLoginShell()
+	{
+		LIBSSH2_CHANNEL *channel = nullptr;
+		m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+
+		while (!(channel = libssh2_channel_open_session(m_session))
+			&& libssh2_session_last_errno(m_session) == LIBSSH2_ERROR_EAGAIN)
+		{
+			if (!Wait())
+			{
+				break;
+			}
+		}
+
+		if (!channel)
+		{
+			return {};
+		}
+
+		auto freeChannel = wil::scope_exit(
+			[this, channel] { Run([channel] { return libssh2_channel_free(channel); }); });
+		constexpr std::string_view command = "echo \"$SHELL\"";
+
+		if (Run(
+				[&]
+				{
+					return libssh2_channel_process_startup(channel, "exec", 4, command.data(),
+						static_cast<unsigned int>(command.size()));
+				})
+			!= 0)
+		{
+			return {};
+		}
+
+		std::string output;
+		char buffer[256];
+
+		while (output.size() < 1024)
+		{
+			int read = Run(
+				[&]
+				{
+					return static_cast<int>(
+						libssh2_channel_read(channel, buffer, sizeof(buffer)));
+				});
+
+			if (read <= 0)
+			{
+				break;
+			}
+
+			output.append(buffer, read);
+		}
+
+		while (output.ends_with('\n') || output.ends_with('\r'))
+		{
+			output.pop_back();
+		}
+
+		return output;
+	}
+
+	// The command is typed once the shell has written something and has then been quiet, which
+	// normally means it's showing its first prompt.
+	void UpdateSetup()
+	{
+		if (!m_setup)
+		{
+			return;
+		}
+
+		auto now = std::chrono::steady_clock::now();
+
+		if (!m_setupSent)
+		{
+			if (m_lastOutput && now - *m_lastOutput >= std::chrono::milliseconds(700))
+			{
+				m_pendingData += m_setup->command;
+				m_setupSent = true;
+				m_setupDeadline = now + std::chrono::seconds(3);
+				m_progressed = true;
+			}
+		}
+		else if (now >= m_setupDeadline)
+		{
+			// The command didn't run as expected, so everything is shown.
+			FinishSetup(0);
+		}
+	}
+
+	void OnShellData(std::string_view data)
+	{
+		if (!m_setup || !m_setupSent)
+		{
+			m_lastOutput = std::chrono::steady_clock::now();
+			(*m_onOutput)(data);
+			return;
+		}
+
+		m_heldOutput += data;
+
+		if (size_t position = m_heldOutput.find(m_setup->marker); position != std::string::npos)
+		{
+			// The line with the old prompt and the start of the command is replaced.
+			(*m_onOutput)("\r\x1b[2K");
+			FinishSetup(position);
+		}
+		else if (m_heldOutput.size() > 64 * 1024)
+		{
+			FinishSetup(0);
+		}
+	}
+
+	void FinishSetup(size_t position)
+	{
+		if (position < m_heldOutput.size())
+		{
+			(*m_onOutput)(std::string_view(m_heldOutput).substr(position));
+		}
+
+		m_heldOutput.clear();
+		m_setup.reset();
+	}
+
+	// Like Run, for the files. The shell is handled while waiting for the server.
+	template <class Function>
+	auto RunFiles(Function function)
+	{
+		while (true)
+		{
+			auto result = Complete(function);
+
+			if (result != LIBSSH2_ERROR_EAGAIN || m_stopToken.stop_requested() || !ServiceShell())
+			{
+				return result;
+			}
+
+			// Handling the shell may have received the answer.
+			result = Complete(function);
+
+			if (result != LIBSSH2_ERROR_EAGAIN)
+			{
+				return result;
+			}
+
+			WaitForActivity(50);
+		}
+	}
+
+	bool StartSftp()
+	{
+		while (!m_sftp && !(m_sftp = libssh2_sftp_init(m_session))
+			&& libssh2_session_last_errno(m_session) == LIBSSH2_ERROR_EAGAIN)
+		{
+			if (m_stopToken.stop_requested() || !ServiceShell())
+			{
+				break;
+			}
+
+			WaitForActivity(50);
+		}
+
+		return m_sftp != nullptr;
+	}
+
+	LIBSSH2_SFTP_HANDLE *OpenHandle(const std::string &path, int type, unsigned long flags)
+	{
+		while (true)
+		{
+			auto *handle = libssh2_sftp_open_ex(m_sftp, path.c_str(),
+				static_cast<unsigned int>(path.size()), flags, 0, type);
+
+			if (handle || libssh2_session_last_errno(m_session) != LIBSSH2_ERROR_EAGAIN
+				|| m_stopToken.stop_requested() || !ServiceShell())
+			{
+				return handle;
+			}
+
+			WaitForActivity(20);
+		}
+	}
+
+	RemoteFile MakeFile(const std::string &directory, std::string name,
+		const LIBSSH2_SFTP_ATTRIBUTES &attributes)
+	{
+		RemoteFile file;
+		file.name = std::move(name);
+
+		auto apply = [&file](const LIBSSH2_SFTP_ATTRIBUTES &source)
+		{
+			if (source.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS)
+			{
+				file.permissions = source.permissions;
+				file.isDirectory = LIBSSH2_SFTP_S_ISDIR(source.permissions);
+			}
+
+			if (source.flags & LIBSSH2_SFTP_ATTR_SIZE)
+			{
+				file.size = source.filesize;
+			}
+
+			if (source.flags & LIBSSH2_SFTP_ATTR_ACMODTIME)
+			{
+				file.modified = source.mtime;
+			}
+		};
+		apply(attributes);
+
+		if (LIBSSH2_SFTP_S_ISLNK(file.permissions))
+		{
+			file.isLink = true;
+
+			// Whether the link points to a directory is only known from its target.
+			auto path = directory + (directory.ends_with('/') ? "" : "/") + file.name;
+			LIBSSH2_SFTP_ATTRIBUTES target = {};
+
+			if (RunFiles(
+					[&]
+					{
+						return libssh2_sftp_stat_ex(m_sftp, path.c_str(),
+							static_cast<unsigned int>(path.size()), LIBSSH2_SFTP_STAT, &target);
+					})
+				== 0)
+			{
+				apply(target);
+			}
+		}
+
+		return file;
+	}
+
+	FileError GetFileError() const
+	{
+		if (libssh2_session_last_errno(m_session) != LIBSSH2_ERROR_SFTP_PROTOCOL)
+		{
+			return FileError::Failed;
+		}
+
+		switch (libssh2_sftp_last_error(m_sftp))
+		{
+		case LIBSSH2_FX_NO_SUCH_FILE:
+		case LIBSSH2_FX_NO_SUCH_PATH:
+			return FileError::NotFound;
+
+		case LIBSSH2_FX_PERMISSION_DENIED:
+			return FileError::AccessDenied;
+
+		default:
+			return FileError::Failed;
+		}
 	}
 
 	std::optional<ConnectError> ConnectSocket(const std::string &host, uint16_t port)
@@ -754,6 +1216,24 @@ private:
 		return result;
 	}
 
+	static constexpr size_t MAX_FILES = 100000;
+
+	// Set while the shell is running.
+	LIBSSH2_CHANNEL *m_channel = nullptr;
+	ShellInput *m_input = nullptr;
+	const std::function<void(std::string_view data)> *m_onOutput = nullptr;
+	std::string m_pendingData;
+	std::optional<ShellInput::Size> m_pendingSize;
+	std::vector<char> m_shellBuffer = std::vector<char>(16 * 1024);
+	bool m_progressed = false;
+	wil::unique_event_failfast m_socketEvent;
+	LIBSSH2_SFTP *m_sftp = nullptr;
+	std::optional<ShellSetup> m_setup;
+	bool m_setupSent = false;
+	std::optional<std::chrono::steady_clock::time_point> m_lastOutput;
+	std::chrono::steady_clock::time_point m_setupDeadline;
+	std::string m_heldOutput;
+
 	std::chrono::steady_clock::time_point m_deadline;
 	std::stop_token m_stopToken;
 	bool m_winsockStarted = false;
@@ -783,9 +1263,9 @@ Connection::Connection(std::unique_ptr<Impl> impl) : m_impl(std::move(impl))
 Connection::~Connection() = default;
 
 ShellEnd Connection::RunShell(ShellInput &input,
-	const std::function<void(std::string_view data)> &onOutput)
+	const std::function<void(std::string_view data)> &onOutput, const ShellSetupProvider &getSetup)
 {
-	return m_impl->RunShell(input, onOutput);
+	return m_impl->RunShell(input, onOutput, getSetup);
 }
 
 }

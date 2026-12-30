@@ -31,6 +31,7 @@
 #include "TabBar.h"
 #include "TabEvents.h"
 #include "Git/GitPanelView.h"
+#include "Ssh/RemoteFilePanelView.h"
 #include "Terminal/TerminalPanelView.h"
 #include "ThemeWindowTracker.h"
 #include "WindowMenuView.h"
@@ -227,6 +228,11 @@ void BrowserViewImpl::CreateViews(const ThemeManager *themeManager)
 	m_gitPanelView->SetAvailabilityChangedCallback(
 		std::bind_front(&BrowserViewImpl::UpdateLayout, this));
 
+	m_remoteFilePanelView =
+		std::make_unique<Ssh::RemoteFilePanelView>(GetHWND(), m_config, themeManager);
+	m_remoteFilePanelView->SetVisibilityChangedCallback(
+		std::bind_front(&BrowserViewImpl::UpdateLayout, this));
+
 	m_statusBarView = std::make_unique<StatusBarView>(this, m_config);
 }
 
@@ -282,8 +288,11 @@ void BrowserViewImpl::OnGitPanelResizeRequested(int updatedWidth)
 
 bool BrowserViewImpl::IsTerminalWindow(HWND hwnd) const
 {
-	return IsChild(m_terminalPanelView->GetHWND(), hwnd)
-		&& GetParent(hwnd) != m_terminalPanelView->GetHWND();
+	// The shortcuts of the application act on the local file list, so they're also not used while
+	// the files of a server have the focus.
+	return (IsChild(m_terminalPanelView->GetHWND(), hwnd)
+			   && GetParent(hwnd) != m_terminalPanelView->GetHWND())
+		|| IsChild(m_remoteFilePanelView->GetHWND(), hwnd);
 }
 
 bool BrowserViewImpl::ShowMessageInPanel(const std::wstring &title, const std::wstring &text)
@@ -365,6 +374,11 @@ FoldersPaneView *BrowserViewImpl::GetFoldersPaneView() const
 DisplayWindowView *BrowserViewImpl::GetDisplayWindowView() const
 {
 	return m_displayWindowView.get();
+}
+
+Ssh::RemoteFilePanelView *BrowserViewImpl::GetRemoteFilePanelView() const
+{
+	return m_remoteFilePanelView.get();
 }
 
 TerminalPanelView *BrowserViewImpl::GetTerminalPanelView() const
@@ -542,6 +556,18 @@ void BrowserViewImpl::UpdateLayout()
 	}
 
 	batch.Apply();
+
+	// The files of a server are shown over the local file list.
+	if (m_remoteFilePanelView->IsRequested())
+	{
+		SetWindowPos(m_remoteFilePanelView->GetHWND(), HWND_TOP, panelLayout.tabContent.left,
+			panelLayout.tabContent.top, GetRectWidth(&panelLayout.tabContent),
+			GetRectHeight(&panelLayout.tabContent), SWP_SHOWWINDOW | SWP_NOACTIVATE);
+	}
+	else
+	{
+		ShowWindow(m_remoteFilePanelView->GetHWND(), SW_HIDE);
+	}
 
 	auto res = RedrawWindow(GetHWND(), nullptr, nullptr, RDW_ALLCHILDREN | RDW_UPDATENOW);
 	CHECK(res);

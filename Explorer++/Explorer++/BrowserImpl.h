@@ -45,6 +45,10 @@ class GitColumn;
 class GitMonitor;
 class GitPanel;
 class TerminalPanel;
+namespace Ssh
+{
+class RemoteFilePanel;
+}
 
 namespace Applications
 {
@@ -153,6 +157,7 @@ private:
 
 	std::unique_ptr<BrowserPane> m_browserPane;
 	std::unique_ptr<DisplayWindow> m_displayWindow;
+	std::unique_ptr<Ssh::RemoteFilePanel> m_remoteFilePanel;
 	std::unique_ptr<TerminalPanel> m_terminalPanel;
 	std::unique_ptr<GitMonitor> m_gitMonitor;
 	std::unique_ptr<GitColumn> m_gitColumn;

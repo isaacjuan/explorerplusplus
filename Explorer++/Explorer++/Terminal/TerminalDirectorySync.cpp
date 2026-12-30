@@ -19,6 +19,12 @@ std::optional<std::wstring> TerminalDirectorySync::OnFolderChanged(const std::ws
 	return MaybeChangeShellDirectory();
 }
 
+void TerminalDirectorySync::SetFolder(const std::wstring &folder)
+{
+	m_folder = folder;
+	m_lastRequested.clear();
+}
+
 void TerminalDirectorySync::OnChangeSkipped()
 {
 	m_state = State::AtPrompt;
@@ -68,8 +74,13 @@ std::optional<std::wstring> TerminalDirectorySync::MaybeChangeShellDirectory()
 	return m_folder;
 }
 
-bool TerminalDirectorySync::IsSame(const std::wstring &path1, const std::wstring &path2)
+bool TerminalDirectorySync::IsSame(const std::wstring &path1, const std::wstring &path2) const
 {
+	if (m_caseSensitive)
+	{
+		return path1 == path2;
+	}
+
 	auto trim = [](std::wstring_view path)
 	{
 		while (path.ends_with('\\'))

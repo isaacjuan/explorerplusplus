@@ -42,6 +42,11 @@ bool IsValidMarkerId(const std::wstring &markerId);
 // Returns the commands that can be used to start the shell, in order of preference.
 std::vector<Command> BuildCommands(TerminalShell shell, const std::wstring &markerId);
 
+// Returns the command that makes a shell on a server report its directory, or nothing if the shell
+// isn't bash or zsh. The second value is what the shell writes before the directory.
+std::optional<std::pair<std::string, std::string>> BuildRemoteShellSetup(
+	const std::string &loginShell, const std::wstring &markerId);
+
 // Returns the input that makes the shell change its directory, or nothing if that can't be done
 // safely. If canUseKey is set, PowerShell has a key that changes the directory without adding a
 // command to its history.

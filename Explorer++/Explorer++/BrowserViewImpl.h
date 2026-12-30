@@ -40,6 +40,10 @@ class StatusBarView;
 class TabEvents;
 class GitPanelView;
 class TerminalPanelView;
+namespace Ssh
+{
+class RemoteFilePanelView;
+}
 class ThemeManager;
 class ThemeWindowTracker;
 class WindowThemeManager;
@@ -86,6 +90,7 @@ public:
 	FoldersPaneView *GetFoldersPaneView() const;
 	DisplayWindowView *GetDisplayWindowView() const;
 	TerminalPanelView *GetTerminalPanelView() const;
+	Ssh::RemoteFilePanelView *GetRemoteFilePanelView() const;
 	GitPanelView *GetGitPanelView() const;
 	StatusBarView *GetStatusBarView() const;
 
@@ -212,6 +217,7 @@ private:
 	std::unique_ptr<FoldersPaneView> m_foldersPaneView;
 	std::unique_ptr<DisplayWindowView> m_displayWindowView;
 	std::unique_ptr<TerminalPanelView> m_terminalPanelView;
+	std::unique_ptr<Ssh::RemoteFilePanelView> m_remoteFilePanelView;
 	std::unique_ptr<GitPanelView> m_gitPanelView;
 	std::unique_ptr<StatusBarView> m_statusBarView;
 

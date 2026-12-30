@@ -19,6 +19,14 @@ public:
 		std::optional<std::wstring> openFolder;
 	};
 
+	// The folders of this computer are compared without regard to case, those of a server aren't.
+	explicit TerminalDirectorySync(bool caseSensitive = false) : m_caseSensitive(caseSensitive)
+	{
+	}
+
+	// Sets the folder that's open, without changing the directory of the shell.
+	void SetFolder(const std::wstring &folder);
+
 	// Called when another folder is opened. The folder is empty if it doesn't have a path. Returns
 	// the directory the shell should change to, if any.
 	std::optional<std::wstring> OnFolderChanged(const std::wstring &folder);
@@ -45,9 +53,10 @@ private:
 		Busy
 	};
 
-	static bool IsSame(const std::wstring &path1, const std::wstring &path2);
+	bool IsSame(const std::wstring &path1, const std::wstring &path2) const;
 	std::optional<std::wstring> MaybeChangeShellDirectory();
 
+	bool m_caseSensitive;
 	State m_state = State::Starting;
 	std::wstring m_folder;
 	std::wstring m_shellDirectory;
