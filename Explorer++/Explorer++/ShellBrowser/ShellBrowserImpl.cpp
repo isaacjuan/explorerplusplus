@@ -196,8 +196,6 @@ void ShellBrowserImpl::InitializeListView()
 	ListView_SetExtendedListViewStyle(m_listView, dwExtendedStyle);
 
 	ListViewHelper::SetAutoArrange(m_listView, m_folderSettings.autoArrangeEnabled);
-	ListViewHelper::AddRemoveExtendedStyles(m_listView, LVS_EX_GRIDLINES,
-		m_config->globalFolderSettings.showGridlines.get());
 
 	m_connections.push_back(m_config->globalFolderSettings.showGridlines.addObserver(
 		std::bind_front(&ShellBrowserImpl::OnShowGridlinesUpdated, this)));

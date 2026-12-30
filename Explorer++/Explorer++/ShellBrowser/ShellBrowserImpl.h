@@ -460,6 +460,7 @@ private:
 	void OnColorRulesUpdated();
 	void OnFullRowSelectUpdated(BOOL newValue);
 	void OnCheckBoxSelectionUpdated(BOOL newValue);
+	void DrawGridlines(HDC hdc, int item) const;
 	void OnShowGridlinesUpdated(BOOL newValue);
 	void OnOneClickActivateUpdated(BOOL newValue);
 	void OnOneClickActivateHoverTimeUpdated(UINT newValue);

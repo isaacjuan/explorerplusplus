@@ -1664,8 +1664,21 @@ LRESULT ShellBrowserImpl::OnListViewCustomDraw(NMLVCUSTOMDRAW *listViewCustomDra
 	case CDDS_PREPAINT:
 		return CDRF_NOTIFYITEMDRAW;
 
+	case CDDS_ITEMPOSTPAINT:
+		DrawGridlines(listViewCustomDraw->nmcd.hdc,
+			static_cast<int>(listViewCustomDraw->nmcd.dwItemSpec));
+		break;
+
 	case CDDS_ITEMPREPAINT:
 	{
+		LRESULT gridlinesResult = CDRF_DODEFAULT;
+
+		if (m_config->globalFolderSettings.showGridlines.get()
+			&& ListView_GetView(m_listView) == LV_VIEW_DETAILS)
+		{
+			gridlinesResult = CDRF_NOTIFYPOSTPAINT;
+		}
+
 		const auto &itemInfo =
 			GetItemByIndex(static_cast<int>(listViewCustomDraw->nmcd.dwItemSpec));
 
@@ -1705,14 +1718,74 @@ LRESULT ShellBrowserImpl::OnListViewCustomDraw(NMLVCUSTOMDRAW *listViewCustomDra
 			if (matchedFileName && matchedAttributes)
 			{
 				listViewCustomDraw->clrText = colorRule->GetColor();
-				return CDRF_NEWFONT;
+				return CDRF_NEWFONT | gridlinesResult;
 			}
 		}
+
+		return gridlinesResult;
 	}
-	break;
 	}
 
 	return CDRF_DODEFAULT;
+}
+
+// The color of the lines that are drawn by the control itself (LVS_EX_GRIDLINES) can't be changed and is
+// too prominent, especially in dark mode. So, the lines are drawn here, in a color that's close to the
+// background.
+void ShellBrowserImpl::DrawGridlines(HDC hdc, int item) const
+{
+	RECT rect;
+
+	if (!ListView_GetItemRect(m_listView, item, &rect, LVIR_BOUNDS))
+	{
+		return;
+	}
+
+	COLORREF background = ListView_GetBkColor(m_listView);
+	COLORREF text = ListView_GetTextColor(m_listView);
+	auto blend = [](int backgroundValue, int textValue)
+	{ return backgroundValue + (textValue - backgroundValue) / 10; };
+	COLORREF color = RGB(blend(GetRValue(background), GetRValue(text)),
+		blend(GetGValue(background), GetGValue(text)),
+		blend(GetBValue(background), GetBValue(text)));
+
+	// The selection has its own border.
+	bool isSelected =
+		ListView_GetItemState(m_listView, item, LVIS_SELECTED | LVIS_DROPHILITED) != 0;
+	bool isFullRowSelected = isSelected
+		&& WI_IsFlagSet(ListView_GetExtendedListViewStyle(m_listView), LVS_EX_FULLROWSELECT);
+
+	auto previousColor = SetDCBrushColor(hdc, color);
+	auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+	auto fill = [hdc, brush](COLORREF fillColor, const RECT &area)
+	{
+		SetDCBrushColor(hdc, fillColor);
+		FillRect(hdc, &area, brush);
+	};
+
+	HWND header = ListView_GetHeader(m_listView);
+	int numColumns = Header_GetItemCount(header);
+	int left = rect.left;
+
+	for (int i = 0; i < numColumns; i++)
+	{
+		// The columns can be in a different order than the one they were added in.
+		int column = Header_OrderToIndex(header, i);
+		int right = left + ListView_GetColumnWidth(m_listView, column);
+
+		if (!isFullRowSelected && !(isSelected && column == 0))
+		{
+			// In dark mode, the theme draws its own separator next to this line.
+			fill(background, { right - 2, rect.top, right - 1, rect.bottom });
+
+			fill(color, { right - 1, rect.top, right, rect.bottom });
+			fill(color, { left, rect.bottom - 1, right, rect.bottom });
+		}
+
+		left = right;
+	}
+
+	SetDCBrushColor(hdc, previousColor);
 }
 
 void ShellBrowserImpl::OnColorRulesUpdated()
@@ -1733,7 +1806,9 @@ void ShellBrowserImpl::OnCheckBoxSelectionUpdated(BOOL newValue)
 
 void ShellBrowserImpl::OnShowGridlinesUpdated(BOOL newValue)
 {
-	ListViewHelper::AddRemoveExtendedStyles(m_listView, LVS_EX_GRIDLINES, newValue);
+	UNREFERENCED_PARAMETER(newValue);
+
+	InvalidateRect(m_listView, nullptr, TRUE);
 }
 
 void ShellBrowserImpl::OnOneClickActivateUpdated(BOOL newValue)
