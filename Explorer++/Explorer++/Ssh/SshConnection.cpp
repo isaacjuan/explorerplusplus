@@ -428,6 +428,54 @@ public:
 		}
 	}
 
+	std::variant<std::string, FileError> ReadRange(const std::string &path, uint64_t offset,
+		size_t size) override
+	{
+		if (!StartSftp())
+		{
+			return FileError::Failed;
+		}
+
+		auto *file = OpenHandle(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
+
+		if (!file)
+		{
+			return GetFileError();
+		}
+
+		auto closeFile = wil::scope_exit(
+			[this, file] { RunFiles([file] { return libssh2_sftp_close(file); }); });
+		libssh2_sftp_seek64(file, offset);
+		std::string data(size, '\0');
+		size_t length = 0;
+
+		while (length < size)
+		{
+			ssize_t read = RunFiles(
+				[&] { return libssh2_sftp_read(file, data.data() + length, size - length); });
+
+			if (read == 0)
+			{
+				break;
+			}
+
+			if (read < 0)
+			{
+				return GetFileError();
+			}
+
+			length += read;
+
+			if (m_stopToken.stop_requested() || !ServiceShell())
+			{
+				return FileError::Failed;
+			}
+		}
+
+		data.resize(length);
+		return data;
+	}
+
 	// The content is written to another file, which only gets the name once all of it has arrived.
 	// A file that's replaced is therefore never left incomplete.
 	std::optional<FileError> Upload(const std::string &path, const ReadCallback &read,

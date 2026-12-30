@@ -73,6 +73,20 @@ public:
 			: std::optional(FileError::Cancelled);
 	}
 
+	std::variant<std::string, FileError> ReadRange(const std::string &path, uint64_t offset,
+		size_t size) override
+	{
+		auto itr = items.find(path);
+
+		if (itr == items.end() || !itr->second)
+		{
+			return FileError::NotFound;
+		}
+
+		return itr->second->substr(
+			(std::min)(static_cast<size_t>(offset), itr->second->size()), size);
+	}
+
 	std::optional<FileError> Upload(const std::string &path, const ReadCallback &read,
 		bool replace) override
 	{

@@ -144,6 +144,10 @@ public:
 	virtual std::optional<FileError> Download(const std::string &path,
 		const DataCallback &onData) = 0;
 
+	// Returns the part of a file that starts at the offset. It's shorter at the end of the file.
+	virtual std::variant<std::string, FileError> ReadRange(const std::string &path, uint64_t offset,
+		size_t size) = 0;
+
 	// Returns the number of bytes put in the buffer, 0 at the end, or nothing to end the upload.
 	using ReadCallback = std::function<std::optional<size_t>(char *buffer, size_t size)>;
 

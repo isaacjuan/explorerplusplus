@@ -1195,6 +1195,7 @@
     <ClCompile Include="DisplayWindowContextMenu.cpp" />
     <ClCompile Include="DetailsPanelView.cpp" />
     <ClCompile Include="HexDump.cpp" />
+    <ClCompile Include="ZipListing.cpp" />
     <ClCompile Include="Terminal\SshTerminalSession.cpp" />
     <ClCompile Include="Terminal\ElevatedTerminalSession.cpp" />
     <ClCompile Include="Terminal\PseudoConsoleSession.cpp" />
@@ -1580,6 +1581,7 @@
     <ClInclude Include="DisplayWindowContextMenu.h" />
     <ClInclude Include="DetailsPanelView.h" />
     <ClInclude Include="HexDump.h" />
+    <ClInclude Include="ZipListing.h" />
     <ClInclude Include="Terminal\SshTerminalSession.h" />
     <ClInclude Include="Terminal\ElevatedTerminalSession.h" />
     <ClInclude Include="Terminal\PseudoConsoleSession.h" />

@@ -7,6 +7,7 @@
 #include "../AppServices.h"
 #include "../Browser.h"
 #include "../HexDump.h"
+#include "../ZipListing.h"
 #include "../ShellBrowser/NavigationEvents.h"
 #include "../ShellBrowser/ShellBrowser.h"
 #include "../ShellBrowser/ShellBrowserView.h"
@@ -51,6 +52,33 @@ std::wstring GetErrorText(FileError error)
 constexpr size_t MAX_PREVIEW_TEXT_SIZE = 64 * 1024;
 constexpr uint64_t MAX_PREVIEW_IMAGE_SIZE = 10 * 1024 * 1024;
 
+bool SaveCopy(const std::filesystem::path &localFile, const std::string &content);
+
+// Only the end of an archive on the server is read, so it can be of any size.
+bool SaveZipListing(RemoteFiles &files, const std::string &remotePath,
+	const std::filesystem::path &localFile, uint64_t fileSize, const std::function<bool()> &isWanted)
+{
+	auto listing = ReadZipListing(fileSize,
+		[&](uint64_t offset, size_t size) -> std::optional<std::string>
+		{
+			if (!isWanted())
+			{
+				return std::nullopt;
+			}
+
+			auto data = files.ReadRange(remotePath, offset, size);
+
+			if (auto *content = std::get_if<std::string>(&data))
+			{
+				return std::move(*content);
+			}
+
+			return std::nullopt;
+		});
+
+	return listing && isWanted() && SaveCopy(localFile, WideToUtf8(*listing));
+}
+
 // Saves the part of a file that's needed for its preview. Returns false if there's nothing to show.
 // The name of the file is changed if the content turns out not to be text.
 bool SavePreview(RemoteFiles &files, const std::string &remotePath,
@@ -94,6 +122,11 @@ bool SavePreview(RemoteFiles &files, const std::string &remotePath,
 		}
 	}
 
+	return SaveCopy(localFile, content);
+}
+
+bool SaveCopy(const std::filesystem::path &localFile, const std::string &content)
+{
 	wil::unique_hfile handle(CreateFileW(localFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
 		FILE_ATTRIBUTE_NORMAL, nullptr));
 	DWORD written = 0;
@@ -350,17 +383,31 @@ void RemoteFilePanel::OnSelectionChanged(const std::vector<int> &indices)
 		return;
 	}
 
-	auto localFile = folder / GetPreviewFileName(name);
+	bool isZip = IsZipName(name);
+	auto localFile = folder / (isZip ? L"preview.epplisting" : GetPreviewFileName(name));
 	m_connection->Post(
 		[this, results = m_results, latest = m_previewRequest, request, kind, lines,
-			requestedFile = localFile,
+			requestedFile = localFile, isZip, fileSize = file.size,
 			remotePath = AppendRemoteName(m_path, file.name)](RemoteFiles *files)
 		{
 			auto localFile = requestedFile;
 
-			if (files
-				&& SavePreview(*files, remotePath, localFile, kind,
-					[&] { return latest->load() == request; }))
+			std::function<bool()> isWanted = [&] { return latest->load() == request; };
+			bool saved = files && isZip
+				&& SaveZipListing(*files, remotePath, localFile, fileSize, isWanted);
+
+			// Something that's only named like an archive is shown like any other file.
+			if (files && !saved)
+			{
+				if (isZip)
+				{
+					localFile.replace_filename(GetPreviewFileName(L""));
+				}
+
+				saved = SavePreview(*files, remotePath, localFile, kind, isWanted);
+			}
+
+			if (saved)
 			{
 				results->Add(
 					[this, request, lines, localFile]

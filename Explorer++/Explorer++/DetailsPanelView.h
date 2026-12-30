@@ -54,6 +54,9 @@ private:
 
 		// The start of a file that isn't text.
 		std::string binary;
+
+		// The contents of an archive.
+		std::wstring listing;
 	};
 
 	struct Layout
@@ -102,6 +105,7 @@ private:
 	void ClearPreview();
 	void ShowPreviewText();
 	void ShowBinaryPreview();
+	void SetPreviewCodeText(const std::wstring &text);
 	void ShowChangesText();
 	void ShowFormattedText();
 	void SetRtf(HWND control, const std::string &rtf);

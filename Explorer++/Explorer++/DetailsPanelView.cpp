@@ -12,6 +12,7 @@
 #include "Runtime.h"
 #include "RuntimeHelper.h"
 #include "ThemeManager.h"
+#include "ZipListing.h"
 #include "../Helper/BulkClipboardWriter.h"
 #include "../Helper/DpiCompatibility.h"
 #include "../Helper/StringHelper.h"
@@ -54,6 +55,43 @@ std::string ReadStartOfFile(const std::wstring &path)
 
 	data.resize(read);
 	return data;
+}
+
+std::optional<std::wstring> ReadLocalZipListing(const std::wstring &path)
+{
+	wil::unique_hfile file(CreateFile(path.c_str(), GENERIC_READ,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+		FILE_ATTRIBUTE_NORMAL, nullptr));
+	LARGE_INTEGER fileSize = {};
+
+	if (!file || GetFileType(file.get()) != FILE_TYPE_DISK || !GetFileSizeEx(file.get(), &fileSize))
+	{
+		return std::nullopt;
+	}
+
+	return ReadZipListing(fileSize.QuadPart,
+		[&](uint64_t offset, size_t size) -> std::optional<std::string>
+		{
+			LARGE_INTEGER position = {};
+			position.QuadPart = offset;
+			std::string data(size, '\0');
+			DWORD read = 0;
+
+			if (!SetFilePointerEx(file.get(), position, nullptr, FILE_BEGIN)
+				|| !ReadFile(file.get(), data.data(), static_cast<DWORD>(size), &read, nullptr))
+			{
+				return std::nullopt;
+			}
+
+			data.resize(read);
+			return data;
+		});
+}
+
+// The listing of an archive on a server is saved in a file with this extension.
+bool IsSavedListing(const std::wstring &path)
+{
+	return path.ends_with(L".epplisting");
 }
 
 bool IsMarkdownFile(const std::wstring &path)
@@ -258,7 +296,7 @@ void DetailsPanelView::OnThemeChanged()
 
 void DetailsPanelView::ShowFormattedText()
 {
-	if (m_preview.isMarkdown || !m_preview.binary.empty())
+	if (m_preview.isMarkdown || !m_preview.binary.empty() || !m_preview.listing.empty())
 	{
 		ShowPreviewText();
 	}
@@ -434,6 +472,12 @@ void DetailsPanelView::ShowPreviewText()
 {
 	SetRtf(m_previewControl, "");
 
+	if (!m_preview.listing.empty())
+	{
+		SetPreviewCodeText(m_preview.listing);
+		return;
+	}
+
 	if (!m_preview.binary.empty())
 	{
 		ShowBinaryPreview();
@@ -498,6 +542,12 @@ void DetailsPanelView::ShowBinaryPreview()
 		text += L"\u2026";
 	}
 
+	SetPreviewCodeText(text);
+}
+
+// Shows text in a font in which columns line up.
+void DetailsPanelView::SetPreviewCodeText(const std::wstring &text)
+{
 	SetWindowText(m_previewControl, text.c_str());
 
 	CHARFORMAT2 codeFormat = {};
@@ -532,6 +582,23 @@ DetailsPanelView::Preview DetailsPanelView::ReadPreview(const std::wstring &path
 
 	if (!isOffline)
 	{
+		if (IsZipName(path))
+		{
+			if (auto listing = ReadLocalZipListing(path))
+			{
+				preview.listing = std::move(*listing);
+				return preview;
+			}
+		}
+
+		if (IsSavedListing(path))
+		{
+			preview.listing = Utf8ToWide(Plugins::ExtractText(path,
+				{ .maxBytes = 256 * 1024, .documents = false, .ocr = false }, {})
+											 .text);
+			return preview;
+		}
+
 		if (auto start = ReadStartOfFile(path); IsBinaryData(start))
 		{
 			preview.binary = std::move(start);
@@ -583,7 +650,8 @@ void DetailsPanelView::UpdateLayout()
 	remaining.bottom -= Scale(6);
 
 	// The preview fills the space that's left. A message below it gets the larger part.
-	bool showPreviewText = !m_preview.text.empty() || !m_preview.binary.empty();
+	bool showPreviewText =
+		!m_preview.text.empty() || !m_preview.binary.empty() || !m_preview.listing.empty();
 
 	if ((m_preview.bitmap || showPreviewText) && remaining.bottom > remaining.top)
 	{
